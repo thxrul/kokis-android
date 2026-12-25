@@ -1,9 +1,10 @@
 [workspace]
-members = ["crates/audio-spike", "crates/youtube-account", "src-tauri"]
-default-members = ["crates/audio-spike"]
+members = ["crates/audio-spike", "crates/kyuutube-core", "crates/youtube-account", "src-tauri"]
+default-members = ["crates/audio-spike", "crates/kyuutube-core", "crates/youtube-account", "src-tauri"]
 resolver = "2"
 
 [profile.release]
 strip = true
 lto = "thin"
 codegen-units = 1
+panic = "abort"

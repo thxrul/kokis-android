@@ -1,0 +1,597 @@
+﻿{
+    "status":  "completed",
+    "incomplete_sample_count":  0,
+    "measurement":  "Windows process-tree working-set sum (RSS) and private-bytes sum; shared pages in RSS can be counted more than once. CPU is percent of one core. Not PSS.",
+    "duration_seconds":  16.978,
+    "rss_median_mib":  384.76,
+    "rss_max_mib":  386.43,
+    "private_bytes_median_mib":  255.74,
+    "private_bytes_max_mib":  297.06,
+    "average_one_core_cpu_percent":  0,
+    "max_process_count":  7,
+    "samples":  [
+                    {
+                        "seconds":  1.924,
+                        "rss_sum_mib":  377.61,
+                        "private_bytes_sum_mib":  297.06,
+                        "one_core_cpu_percent":  null,
+                        "processes":  [
+                                          {
+                                              "pid":  10080,
+                                              "name":  "kyuutube-desktop-spike",
+                                              "rss_mib":  34.34,
+                                              "private_mib":  13.15
+                                          },
+                                          {
+                                              "pid":  6684,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  105.85,
+                                              "private_mib":  33.79
+                                          },
+                                          {
+                                              "pid":  6852,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  7.97,
+                                              "private_mib":  2.41
+                                          },
+                                          {
+                                              "pid":  7768,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  38.24,
+                                              "private_mib":  11.45
+                                          },
+                                          {
+                                              "pid":  2340,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  83.71,
+                                              "private_mib":  181.84
+                                          },
+                                          {
+                                              "pid":  8860,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  19.45,
+                                              "private_mib":  7.12
+                                          },
+                                          {
+                                              "pid":  4704,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  88.04,
+                                              "private_mib":  47.31
+                                          }
+                                      ],
+                        "unreadable_process_ids":  [
+
+                                                   ]
+                    },
+                    {
+                        "seconds":  3.761,
+                        "rss_sum_mib":  378.39,
+                        "private_bytes_sum_mib":  252.96,
+                        "one_core_cpu_percent":  0,
+                        "processes":  [
+                                          {
+                                              "pid":  10080,
+                                              "name":  "kyuutube-desktop-spike",
+                                              "rss_mib":  35.2,
+                                              "private_mib":  14.31
+                                          },
+                                          {
+                                              "pid":  6684,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  105.76,
+                                              "private_mib":  33.7
+                                          },
+                                          {
+                                              "pid":  6852,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  7.97,
+                                              "private_mib":  2.41
+                                          },
+                                          {
+                                              "pid":  7768,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  38.24,
+                                              "private_mib":  11.45
+                                          },
+                                          {
+                                              "pid":  2340,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  83.72,
+                                              "private_mib":  136.67
+                                          },
+                                          {
+                                              "pid":  8860,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  19.45,
+                                              "private_mib":  7.12
+                                          },
+                                          {
+                                              "pid":  4704,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  88.04,
+                                              "private_mib":  47.31
+                                          }
+                                      ],
+                        "unreadable_process_ids":  [
+
+                                                   ]
+                    },
+                    {
+                        "seconds":  4.992,
+                        "rss_sum_mib":  382.59,
+                        "private_bytes_sum_mib":  254.02,
+                        "one_core_cpu_percent":  0,
+                        "processes":  [
+                                          {
+                                              "pid":  10080,
+                                              "name":  "kyuutube-desktop-spike",
+                                              "rss_mib":  35.46,
+                                              "private_mib":  14.57
+                                          },
+                                          {
+                                              "pid":  6684,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  109.7,
+                                              "private_mib":  34.5
+                                          },
+                                          {
+                                              "pid":  6852,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  7.97,
+                                              "private_mib":  2.41
+                                          },
+                                          {
+                                              "pid":  7768,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  38.24,
+                                              "private_mib":  11.45
+                                          },
+                                          {
+                                              "pid":  2340,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  83.72,
+                                              "private_mib":  136.67
+                                          },
+                                          {
+                                              "pid":  8860,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  19.45,
+                                              "private_mib":  7.12
+                                          },
+                                          {
+                                              "pid":  4704,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  88.04,
+                                              "private_mib":  47.31
+                                          }
+                                      ],
+                        "unreadable_process_ids":  [
+
+                                                   ]
+                    },
+                    {
+                        "seconds":  6.111,
+                        "rss_sum_mib":  383.89,
+                        "private_bytes_sum_mib":  255.1,
+                        "one_core_cpu_percent":  0,
+                        "processes":  [
+                                          {
+                                              "pid":  10080,
+                                              "name":  "kyuutube-desktop-spike",
+                                              "rss_mib":  35.95,
+                                              "private_mib":  15.21
+                                          },
+                                          {
+                                              "pid":  6684,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  110.46,
+                                              "private_mib":  34.94
+                                          },
+                                          {
+                                              "pid":  6852,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  7.97,
+                                              "private_mib":  2.41
+                                          },
+                                          {
+                                              "pid":  7768,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  38.3,
+                                              "private_mib":  11.45
+                                          },
+                                          {
+                                              "pid":  2340,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  83.72,
+                                              "private_mib":  136.67
+                                          },
+                                          {
+                                              "pid":  8860,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  19.45,
+                                              "private_mib":  7.12
+                                          },
+                                          {
+                                              "pid":  4704,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  88.04,
+                                              "private_mib":  47.31
+                                          }
+                                      ],
+                        "unreadable_process_ids":  [
+
+                                                   ]
+                    },
+                    {
+                        "seconds":  7.218,
+                        "rss_sum_mib":  384.34,
+                        "private_bytes_sum_mib":  255.38,
+                        "one_core_cpu_percent":  0,
+                        "processes":  [
+                                          {
+                                              "pid":  10080,
+                                              "name":  "kyuutube-desktop-spike",
+                                              "rss_mib":  36.22,
+                                              "private_mib":  15.46
+                                          },
+                                          {
+                                              "pid":  6684,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  110.64,
+                                              "private_mib":  34.96
+                                          },
+                                          {
+                                              "pid":  6852,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  7.97,
+                                              "private_mib":  2.41
+                                          },
+                                          {
+                                              "pid":  7768,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  38.3,
+                                              "private_mib":  11.45
+                                          },
+                                          {
+                                              "pid":  2340,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  83.72,
+                                              "private_mib":  136.67
+                                          },
+                                          {
+                                              "pid":  8860,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  19.45,
+                                              "private_mib":  7.12
+                                          },
+                                          {
+                                              "pid":  4704,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  88.04,
+                                              "private_mib":  47.31
+                                          }
+                                      ],
+                        "unreadable_process_ids":  [
+
+                                                   ]
+                    },
+                    {
+                        "seconds":  8.319,
+                        "rss_sum_mib":  384.8,
+                        "private_bytes_sum_mib":  255.85,
+                        "one_core_cpu_percent":  0,
+                        "processes":  [
+                                          {
+                                              "pid":  10080,
+                                              "name":  "kyuutube-desktop-spike",
+                                              "rss_mib":  36.6,
+                                              "private_mib":  15.88
+                                          },
+                                          {
+                                              "pid":  6684,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  110.71,
+                                              "private_mib":  35.01
+                                          },
+                                          {
+                                              "pid":  6852,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  7.97,
+                                              "private_mib":  2.41
+                                          },
+                                          {
+                                              "pid":  7768,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  38.3,
+                                              "private_mib":  11.46
+                                          },
+                                          {
+                                              "pid":  2340,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  83.72,
+                                              "private_mib":  136.67
+                                          },
+                                          {
+                                              "pid":  8860,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  19.45,
+                                              "private_mib":  7.12
+                                          },
+                                          {
+                                              "pid":  4704,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  88.04,
+                                              "private_mib":  47.31
+                                          }
+                                      ],
+                        "unreadable_process_ids":  [
+
+                                                   ]
+                    },
+                    {
+                        "seconds":  10.33,
+                        "rss_sum_mib":  384.76,
+                        "private_bytes_sum_mib":  255.48,
+                        "one_core_cpu_percent":  0,
+                        "processes":  [
+                                          {
+                                              "pid":  10080,
+                                              "name":  "kyuutube-desktop-spike",
+                                              "rss_mib":  36.59,
+                                              "private_mib":  15.55
+                                          },
+                                          {
+                                              "pid":  6684,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  110.68,
+                                              "private_mib":  34.97
+                                          },
+                                          {
+                                              "pid":  6852,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  7.97,
+                                              "private_mib":  2.41
+                                          },
+                                          {
+                                              "pid":  7768,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  38.3,
+                                              "private_mib":  11.46
+                                          },
+                                          {
+                                              "pid":  2340,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  83.72,
+                                              "private_mib":  136.67
+                                          },
+                                          {
+                                              "pid":  8860,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  19.45,
+                                              "private_mib":  7.12
+                                          },
+                                          {
+                                              "pid":  4704,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  88.04,
+                                              "private_mib":  47.31
+                                          }
+                                      ],
+                        "unreadable_process_ids":  [
+
+                                                   ]
+                    },
+                    {
+                        "seconds":  11.433,
+                        "rss_sum_mib":  385.02,
+                        "private_bytes_sum_mib":  255.74,
+                        "one_core_cpu_percent":  0,
+                        "processes":  [
+                                          {
+                                              "pid":  10080,
+                                              "name":  "kyuutube-desktop-spike",
+                                              "rss_mib":  36.84,
+                                              "private_mib":  15.8
+                                          },
+                                          {
+                                              "pid":  6684,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  110.69,
+                                              "private_mib":  34.97
+                                          },
+                                          {
+                                              "pid":  6852,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  7.97,
+                                              "private_mib":  2.41
+                                          },
+                                          {
+                                              "pid":  7768,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  38.3,
+                                              "private_mib":  11.46
+                                          },
+                                          {
+                                              "pid":  2340,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  83.72,
+                                              "private_mib":  136.67
+                                          },
+                                          {
+                                              "pid":  8860,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  19.45,
+                                              "private_mib":  7.12
+                                          },
+                                          {
+                                              "pid":  4704,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  88.04,
+                                              "private_mib":  47.31
+                                          }
+                                      ],
+                        "unreadable_process_ids":  [
+
+                                                   ]
+                    },
+                    {
+                        "seconds":  12.537,
+                        "rss_sum_mib":  385.29,
+                        "private_bytes_sum_mib":  255.99,
+                        "one_core_cpu_percent":  0,
+                        "processes":  [
+                                          {
+                                              "pid":  10080,
+                                              "name":  "kyuutube-desktop-spike",
+                                              "rss_mib":  37.06,
+                                              "private_mib":  16.06
+                                          },
+                                          {
+                                              "pid":  6684,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  110.74,
+                                              "private_mib":  34.97
+                                          },
+                                          {
+                                              "pid":  6852,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  7.97,
+                                              "private_mib":  2.41
+                                          },
+                                          {
+                                              "pid":  7768,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  38.3,
+                                              "private_mib":  11.46
+                                          },
+                                          {
+                                              "pid":  2340,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  83.72,
+                                              "private_mib":  136.67
+                                          },
+                                          {
+                                              "pid":  8860,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  19.45,
+                                              "private_mib":  7.12
+                                          },
+                                          {
+                                              "pid":  4704,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  88.04,
+                                              "private_mib":  47.31
+                                          }
+                                      ],
+                        "unreadable_process_ids":  [
+
+                                                   ]
+                    },
+                    {
+                        "seconds":  13.645,
+                        "rss_sum_mib":  385.67,
+                        "private_bytes_sum_mib":  256.5,
+                        "one_core_cpu_percent":  0,
+                        "processes":  [
+                                          {
+                                              "pid":  10080,
+                                              "name":  "kyuutube-desktop-spike",
+                                              "rss_mib":  37.44,
+                                              "private_mib":  16.56
+                                          },
+                                          {
+                                              "pid":  6684,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  110.74,
+                                              "private_mib":  34.97
+                                          },
+                                          {
+                                              "pid":  6852,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  7.97,
+                                              "private_mib":  2.41
+                                          },
+                                          {
+                                              "pid":  7768,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  38.3,
+                                              "private_mib":  11.46
+                                          },
+                                          {
+                                              "pid":  2340,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  83.72,
+                                              "private_mib":  136.67
+                                          },
+                                          {
+                                              "pid":  8860,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  19.45,
+                                              "private_mib":  7.12
+                                          },
+                                          {
+                                              "pid":  4704,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  88.04,
+                                              "private_mib":  47.31
+                                          }
+                                      ],
+                        "unreadable_process_ids":  [
+
+                                                   ]
+                    },
+                    {
+                        "seconds":  14.761,
+                        "rss_sum_mib":  386.43,
+                        "private_bytes_sum_mib":  257.54,
+                        "one_core_cpu_percent":  0,
+                        "processes":  [
+                                          {
+                                              "pid":  10080,
+                                              "name":  "kyuutube-desktop-spike",
+                                              "rss_mib":  38.09,
+                                              "private_mib":  17.57
+                                          },
+                                          {
+                                              "pid":  6684,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  110.85,
+                                              "private_mib":  35
+                                          },
+                                          {
+                                              "pid":  6852,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  7.97,
+                                              "private_mib":  2.41
+                                          },
+                                          {
+                                              "pid":  7768,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  38.3,
+                                              "private_mib":  11.46
+                                          },
+                                          {
+                                              "pid":  2340,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  83.72,
+                                              "private_mib":  136.67
+                                          },
+                                          {
+                                              "pid":  8860,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  19.45,
+                                              "private_mib":  7.12
+                                          },
+                                          {
+                                              "pid":  4704,
+                                              "name":  "msedgewebview2",
+                                              "rss_mib":  88.04,
+                                              "private_mib":  47.31
+                                          }
+                                      ],
+                        "unreadable_process_ids":  [
+
+                                                   ]
+                    }
+                ]
+}

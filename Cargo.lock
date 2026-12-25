@@ -2057,10 +2057,23 @@ name = "kyuutube-audio-spike"
 version = "0.0.1"
 dependencies = [
  "libloading 0.8.9",
+ "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "url",
  "zeroize",
+]
+
+[[package]]
+name = "kyuutube-core"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "kyuutube-audio-spike",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -2068,7 +2081,10 @@ name = "kyuutube-desktop-spike"
 version = "0.0.1"
 dependencies = [
  "kyuutube-audio-spike",
+ "kyuutube-core",
  "kyuutube-youtube-account",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "webbrowser",

@@ -1,13 +1,44 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "kYuutube",
+  "productName": "Kokis Player",
   "version": "0.0.1",
   "identifier": "com.thxrul.kyuutube.spike",
   "build": { "frontendDist": "../web" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "kYuutube", "width": 960, "height": 680, "minWidth": 360, "minHeight": 480 }],
-    "security": { "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
+    "windows": [
+      {
+        "label": "main",
+        "title": "Kokis Player",
+        "width": 960,
+        "height": 680,
+        "minWidth": 360,
+        "minHeight": 480,
+        "resizable": true,
+        "decorations": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; img-src 'self' data: http://kyuuart.localhost kyuuart: https://lh3.googleusercontent.com https://i.ytimg.com https://is1-ssl.mzstatic.com https://is2-ssl.mzstatic.com https://is3-ssl.mzstatic.com https://is4-ssl.mzstatic.com https://is5-ssl.mzstatic.com https://cdn-images.dzcdn.net https://e-cdns-images.dzcdn.net; media-src https://mvod.itunes.apple.com; connect-src ipc: http://ipc.localhost",
+      "capabilities": [
+        {
+          "identifier": "main-window",
+          "description": "Main window IPC, event listening, and frameless titlebar drag support",
+          "windows": ["main"],
+          "permissions": [
+            "core:default",
+            "core:window:allow-start-dragging",
+            "core:window:allow-internal-toggle-maximize",
+            "core:window:allow-minimize",
+            "core:window:allow-maximize",
+            "core:window:allow-unmaximize",
+            "core:window:allow-toggle-maximize",
+            "core:window:allow-close",
+            "core:window:allow-is-maximized"
+          ]
+        }
+      ]
+    }
   },
   "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"] }
 }

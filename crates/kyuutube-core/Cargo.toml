@@ -1,0 +1,12 @@
+[package]
+name = "kyuutube-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+dirs = "7"
+kyuutube-audio-spike = { path = "../audio-spike" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"

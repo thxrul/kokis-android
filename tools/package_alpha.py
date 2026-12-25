@@ -41,10 +41,16 @@ for target, label in targets.items():
             raise ValueError('Checksum mismatch: ' + name)
     name = 'kYuutube-' + args.tag + '-' + label
     if label.startswith('windows'):
-        archive = out / (name + '.zip')
-        with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
-            for file in sorted(folder.iterdir()):
-                bundle.write(file, name + '/' + file.name)
+        installers = sorted(folder.glob('kYuutube-*-windows-x86_64-setup.exe'))
+        if installers:
+            import shutil
+            archive = out / (name + '-setup.exe')
+            shutil.copy2(installers[0], archive)
+        else:
+            archive = out / (name + '.zip')
+            with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
+                for file in sorted(folder.iterdir()):
+                    bundle.write(file, name + '/' + file.name)
     else:
         archive = out / (name + '.tar.gz')
         with tarfile.open(archive, 'w:gz') as bundle:

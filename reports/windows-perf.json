@@ -1,0 +1,114 @@
+﻿{
+    "schema_version":  1,
+    "platform":  "windows-x86_64",
+    "environment":  {
+                        "timestamp_utc":  "2026-12-25T12:49:48Z",
+                        "os_caption":  "Microsoft Windows 10 IoT Enterprise LTSC",
+                        "os_version":  "10.0.19044",
+                        "os_build":  "19044",
+                        "cpu_name":  "AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx",
+                        "cpu_cores":  4,
+                        "cpu_logical_processors":  8,
+                        "total_ram_gib":  5.89,
+                        "rustc_version":  "rustc 1.100.1 (20ddd0171 2026-11-25)",
+                        "cargo_version":  "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+                        "webview2_runtime_version":  "159.0.4402.78"
+                    },
+    "build":  {
+                  "skipped":  true,
+                  "release_build_seconds":  null
+              },
+    "binary_sizes":  {
+                         "desktop_exe":  {
+                                             "name":  "kyuutube-desktop-spike.exe",
+                                             "bytes":  7960576,
+                                             "mib":  7.592
+                                         },
+                         "audio_exe":  {
+                                           "name":  "kyuutube-audio-spike.exe",
+                                           "bytes":  1516032,
+                                           "kib":  1480.5,
+                                           "mib":  1.446
+                                       }
+                     },
+    "desktop_idle":  {
+                         "status":  "completed",
+                         "incomplete_sample_count":  0,
+                         "measurement":  "Windows process-tree working-set sum (RSS) and private-bytes sum; shared pages in RSS can be counted more than once. CPU is percent of one core. Not PSS.",
+                         "sample_interval_seconds":  1,
+                         "duration_seconds":  18.515,
+                         "sample_count":  15,
+                         "cold_startup_window_ready_ms":  1949.3,
+                         "cold_startup_webview_ready_ms":  2122.4,
+                         "rss_median_mib":  384.89,
+                         "rss_max_mib":  539.8,
+                         "private_bytes_median_mib":  249.08,
+                         "private_bytes_max_mib":  296.6,
+                         "average_one_core_cpu_percent":  0,
+                         "max_one_core_cpu_percent":  0,
+                         "max_process_count":  12,
+                         "representative_process_tree":  [
+                                                             {
+                                                                 "pid":  10132,
+                                                                 "name":  "kyuutube-desktop-spike",
+                                                                 "rss_mib":  36.93,
+                                                                 "private_mib":  14.73
+                                                             },
+                                                             {
+                                                                 "pid":  7208,
+                                                                 "name":  "msedgewebview2",
+                                                                 "rss_mib":  111.11,
+                                                                 "private_mib":  35.26
+                                                             },
+                                                             {
+                                                                 "pid":  6864,
+                                                                 "name":  "msedgewebview2",
+                                                                 "rss_mib":  7.96,
+                                                                 "private_mib":  2.39
+                                                             },
+                                                             {
+                                                                 "pid":  6264,
+                                                                 "name":  "msedgewebview2",
+                                                                 "rss_mib":  86.48,
+                                                                 "private_mib":  135.53
+                                                             },
+                                                             {
+                                                                 "pid":  8652,
+                                                                 "name":  "msedgewebview2",
+                                                                 "rss_mib":  37.94,
+                                                                 "private_mib":  11.11
+                                                             },
+                                                             {
+                                                                 "pid":  8952,
+                                                                 "name":  "msedgewebview2",
+                                                                 "rss_mib":  19.42,
+                                                                 "private_mib":  7.09
+                                                             },
+                                                             {
+                                                                 "pid":  9264,
+                                                                 "name":  "msedgewebview2",
+                                                                 "rss_mib":  85.05,
+                                                                 "private_mib":  42.33
+                                                             }
+                                                         ]
+                     },
+    "core_benchmarks":  {
+                            "bench_exit_code":  0,
+                            "bench_wall_seconds":  49.641,
+                            "release_unit_suite_seconds":  4.279,
+                            "metrics":  {
+                                            "audio_fx_chain_10k_iters_ms":  4.48,
+                                            "backup_json_bytes":  32064,
+                                            "history_100_json_bytes":  22451,
+                                            "history_100_records_and_stats_ms":  0.45,
+                                            "playlist_50_tracks_and_backup_ms":  0.32,
+                                            "queue_500_json_bytes":  86695,
+                                            "queue_500_set_shuffle_50steps_ms":  0.65
+                                        }
+                        },
+    "caveats":  [
+                    "Idle measurement covers the compiled Windows Tauri desktop binary plus all WebView2 helper child processes.",
+                    "WorkingSet64 sum (RSS) can double-count shared pages across processes; PrivateMemorySize64 sum reports private committed bytes.",
+                    "No live YouTube Music network streaming, physical audio output, or 2-hour soak test is included in this runner."
+                ]
+}

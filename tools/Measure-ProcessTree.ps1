@@ -33,6 +33,7 @@ while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
     } while ($added)
     $now = $clock.Elapsed.TotalSeconds
     $rss = 0L
+    $privateBytes = 0L
     $deltaCpu = 0.0
     $entries = [Collections.Generic.List[object]]::new()
     $unreadable = [Collections.Generic.List[int]]::new()
@@ -47,7 +48,13 @@ while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
             }
             $previous[$identity] = $total
             $rss += $child.WorkingSet64
-            $entries.Add([ordered]@{ pid = $childId; name = $child.ProcessName; rss_mib = [Math]::Round($child.WorkingSet64 / 1MB, 2) })
+            $privateBytes += $child.PrivateMemorySize64
+            $entries.Add([ordered]@{
+                pid = $childId
+                name = $child.ProcessName
+                rss_mib = [Math]::Round($child.WorkingSet64 / 1MB, 2)
+                private_mib = [Math]::Round($child.PrivateMemorySize64 / 1MB, 2)
+            })
         } catch {
             if ($childId -eq $RootProcessId) { throw }
             if (Get-Process -Id $childId -ErrorAction SilentlyContinue) { $unreadable.Add($childId) }
@@ -63,6 +70,7 @@ while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
     $samples.Add([ordered]@{
         seconds = [Math]::Round($now, 3)
         rss_sum_mib = [Math]::Round($rss / 1MB, 2)
+        private_bytes_sum_mib = [Math]::Round($privateBytes / 1MB, 2)
         one_core_cpu_percent = $percentage
         processes = @($entries.ToArray())
         unreadable_process_ids = @($unreadable.ToArray())
@@ -77,13 +85,18 @@ $rssValues = @($samples | ForEach-Object { $_.rss_sum_mib } | Sort-Object)
 $middle = [int][Math]::Floor($rssValues.Count / 2)
 $median = $rssValues[$middle]
 if ($rssValues.Count % 2 -eq 0) { $median = ($median + $rssValues[$middle - 1]) / 2 }
+$privateValues = @($samples | ForEach-Object { $_.private_bytes_sum_mib } | Sort-Object)
+$privateMedian = $privateValues[$middle]
+if ($privateValues.Count % 2 -eq 0) { $privateMedian = ($privateMedian + $privateValues[$middle - 1]) / 2 }
 $result = [ordered]@{
     status = $status
     incomplete_sample_count = $incomplete
-    measurement = 'Windows process-tree working-set sum (RSS); shared pages can be counted more than once. CPU is percent of one core. Not PSS.'
+    measurement = 'Windows process-tree working-set sum (RSS) and private-bytes sum; shared pages in RSS can be counted more than once. CPU is percent of one core. Not PSS.'
     duration_seconds = [Math]::Round($clock.Elapsed.TotalSeconds, 3)
-    rss_median_mib = $median
+    rss_median_mib = [Math]::Round($median, 2)
     rss_max_mib = ($rssValues | Measure-Object -Maximum).Maximum
+    private_bytes_median_mib = [Math]::Round($privateMedian, 2)
+    private_bytes_max_mib = ($privateValues | Measure-Object -Maximum).Maximum
     average_one_core_cpu_percent = [Math]::Round(100 * $cpuSeconds / [Math]::Max(0.001, $intervalSeconds), 2)
     max_process_count = ($samples | ForEach-Object { $_.processes.Count } | Measure-Object -Maximum).Maximum
     samples = @($samples.ToArray())

@@ -14,35 +14,35 @@ The requested desktop flow uses the system browser, PKCE S256, a random state, a
 
 The existing cloud proxy still returns CONNECT 403 for `music.youtube.com`. A successful account-consent test needs the user's Windows browser and client configuration. A successful Data API test will still not validate InnerTube, stream resolution, entitlements, downloads, or playback. Do not add a fake connected state or treat compilation and mocked-token tests as live account validation.
 
-## Feature inventory and implementation status
+## Feature inventory and implementation status (updated 2026-12-19)
 
 | Metrolist function | Desktop status / next requirement |
 | --- | --- |
-| Google / YouTube Music login, channel switching | Publisher-configured browser OAuth plus Music account verification implemented experimentally; live consent/Music compatibility unverified; channel switching unavailable |
-| Personalized home / quick picks / recommendations | Pending a verified Music account API |
-| Search songs, albums, artists, videos, playlists | Experimental native Music search implemented with bounded results; live access unverified |
-| Album / artist detail pages, subscriptions | Not implemented |
-| Charts, moods, genres, new releases, related music | Not implemented |
-| YouTube Music library, likes, saved albums/artists, bidirectional sync | Not implemented; Data API read-only playlist diagnostic is not this feature |
-| Remote playlists: create, rename, delete, import, add/remove/reorder tracks | Not implemented; secure OAuth scope and Music/YouTube playlist compatibility need validation |
-| Local playlists and queue, reorder, shuffle/repeat, session resume | Not implemented |
-| Network music/video and background playback | Experimental Music resolver and native network playback implemented; loopback HTTP audio tested; real Music playback unverified |
-| Play/pause, seek, volume | Implemented for local files and native network audio; real Music track and physical output remain unverified |
-| Offline downloads, cache, quota/storage management | Requested and in scope; not implemented. Requires a verified authenticated media path and account entitlement handling |
-| Gapless/crossfade, normalization, silence skipping | Not implemented |
-| Equalizer, tempo, pitch, audio quality | Not implemented |
-| Sleep timer / alarm | Not implemented; mobile alarm behavior needs a desktop equivalent |
-| Synced lyrics, translation, romanization | Not implemented; external providers conflict with the current endpoint restriction |
-| Podcasts: browse, subscribe, save, episodes, progress | Not implemented |
-| Uploaded music: listing, upload, deletion | Not implemented |
-| History, listening stats, wrapped | Not implemented; no telemetry is enabled |
+| Google / YouTube Music login, channel switching | Temporary login-only window (`session_login.rs`) + OS keystore chunked session & publisher OAuth fallback implemented and unit-tested; live Google consent/Music verification still required; channel switching unavailable |
+| Personalized home / quick picks / recommendations | **Implemented & unit-tested** (`browse_home`, `FEmusic_home`, Home UI view); live Music account testing still required |
+| Search songs, albums, artists, videos, playlists | **Implemented & unit-tested** (`search_music` + `SearchFilter` chips for Songs, Albums, Artists, Playlists, Videos); live access unverified |
+| Album / artist detail pages | **Implemented & unit-tested** (`browse_album`, `browse_artist`, Detail sub-view with Play All / Queue All); subscriptions mutation not yet implemented |
+| Charts, moods, genres, new releases, related music | **Implemented & unit-tested** (`browse_explore` via `FEmusic_explore` and `get_related` via `next`); live Music testing still required |
+| YouTube Music library, likes, saved playlists | **Implemented & unit-tested** (`get_library` for `likes`, `playlists`, `uploads`, `podcasts`); bidirectional remote mutations/sync not yet implemented |
+| Remote playlists: create, rename, delete, import, reorder | Not implemented; local playlist CRUD is implemented below |
+| Local playlists and queue, reorder, shuffle/repeat, session resume | **Implemented & unit-tested** in `kyuutube-core` (`QueueManager`, `PlaylistManager`, atomic JSON persistence, deterministic shuffle, repeat off/one/all, session resume) and wired into UI |
+| Network music/video and background playback | **Implemented & unit-tested** (`resolve_music_stream_with_quality` + native `libmpv` player + offline cache check first); live YouTube Music playback & cipher/yt-dlp extraction remain unverified/unported |
+| Play/pause, seek, volume, mute | **Implemented & wired** (including `set_mute`, EOF auto-advance, and keyboard shortcuts); physical audio output requires `libmpv` runtime |
+| Offline downloads, cache, quota/storage management | **Implemented & unit-tested** (`RemoteMedia::download_to_file` bounded streaming + SHA-256 + `DownloadManager` quota enforcement, orphan cleanup, offline-first `play_music`, Downloads UI); live authenticated track downloads require live account verification |
+| Gapless, normalization, silence skipping | **Implemented & unit-tested** (`AudioFxConfig` + `build_mpv_af_chain` using `dynaudnorm`, `silenceremove`, `gapless-audio`); crossfade not yet implemented; live audible DSP requires `libmpv` runtime |
+| Equalizer, tempo, pitch, audio quality | **Implemented & unit-tested** (10-band EQ with 6 presets + custom, tempo 0.5x–2.0x, pitch 0.5x–2.0x, Low/Normal/High quality selector, live `Player::apply_fx`) |
+| Sleep timer / alarm | **Implemented & unit-tested** (`SleepTimer` with 15/30/45/60m presets, live countdown badge, background expiry watcher pausing playback); desktop alarm not implemented |
+| Synced lyrics, translation, romanization | **Native YouTube Music lyrics implemented & unit-tested** (`get_lyrics` via `next` -> `browse`, synced line highlight + plain fallback + source attribution); third-party translation/romanization excluded to preserve Music-only origin policy |
+| Podcasts: browse, episodes | **Library listing implemented & unit-tested** (`get_library("podcasts")`); episode progress sync/subscriptions not yet implemented |
+| Uploaded music: listing | **Implemented & unit-tested** (`get_library("uploads")`); upload/deletion mutations not implemented |
+| History, listening stats | **Implemented & unit-tested** (`HistoryManager` 500-entry ring buffer, total plays, total listening time, top tracks, top artists, clear history; zero telemetry) |
 | Recognition and recognition history | Not implemented; reference relies on third-party recognition services |
 | Listen together / rooms / shared queues | Not implemented; reference requires a separate backend beyond Google/YouTube |
 | Casting | Not implemented; optional Android Cast support is not portable |
-| Backup / restore / local settings / updates | Not implemented |
-| Themes: light/dark/black/dynamic, palettes, contrast | Existing static token-based dark diagnostic only; full theming unfinished |
-| Material 3 adaptive navigation, now-playing view | Diagnostic shell only; not feature-complete |
-| Android home widget, Quick Settings tile, Android Auto | Android-specific; desktop equivalents would be tray/menu bar, media keys, OS Now Playing/MPRIS/SMTC, desktop shortcuts |
+| Backup / restore / local settings | **Implemented & unit-tested** (`AppSettings`, credential-free `BackupBundle` JSON export/import rejecting unknown/credential fields); auto-updater not implemented |
+| Themes: light/dark/black, palettes, contrast | **Implemented & verified** (3 themes × 3 contrast levels × 5 palettes = 720/720 WCAG contrast pairs verified in `tests/md3-contrast.test.mjs`); album-art dynamic color extraction pending |
+| Material 3 adaptive navigation, now-playing view | **Implemented & tested** (7-destination rail/bottom bar, persistent Now-Playing bar, expandable Lyrics/Related sheet, keyboard shortcuts) |
+| Android home widget, Quick Settings tile, Android Auto | Android-specific; desktop equivalents (tray, OS media keys / SMTC / MPRIS) remain future work |
 | Last.fm and Discord | Excluded by the user |
 
 ## Delivery gates

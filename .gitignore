@@ -8,5 +8,7 @@ oauth.json
 reports/local-*
 /target/
 /dist/
+/builds/
+/releases/
 /tools/fixtures/
 /src-tauri/gen/schemas/

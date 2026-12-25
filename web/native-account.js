@@ -5,29 +5,67 @@
   let available = false;
   let hasSession = false;
   let verified = false;
+  let guest = false;
   let busy = false;
   let signingIn = false;
+  let loginPending = false;
+  let queuedAutoFinish = false;
   let publishedState = null;
+  let transientRestoreError = null;
   const status = (message) => { $('account-state').textContent = message; };
+  function isAuthRejection(error) {
+    const message = String(error || '');
+    return /revoked|expired|rejected authorization|Sign in with Google first|did not verify this account|invalid_grant|unauthorized|\b401\b/i.test(message);
+  }
   function render() {
+    const showRetryBanner = Boolean(hasSession && !verified && transientRestoreError);
     $('google-sign-in').disabled = busy || !available;
-    $('google-sign-in').hidden = verified;
+    $('google-sign-in').hidden = verified || showRetryBanner;
+    const guestBtn = $('continue-guest');
+    if (guestBtn) {
+      guestBtn.hidden = verified || guest;
+      guestBtn.disabled = busy;
+    }
+    const retryBanner = $('session-retry-banner');
+    const retryMsg = $('session-retry-msg');
+    const retryBtn = $('session-retry-btn');
+    if (retryBanner) retryBanner.hidden = !showRetryBanner;
+    if (retryMsg && transientRestoreError) {
+      retryMsg.textContent = `${transientRestoreError} Your sign-in is still saved — retry when back online.`;
+    }
+    if (retryBtn) retryBtn.disabled = busy;
     $('cancel-sign-in').hidden = $('finish-sign-in').hidden;
     $('cancel-sign-in').disabled = busy;
     $('disconnect-google').hidden = !hasSession;
     $('disconnect-google').disabled = busy;
     $('retry-account').disabled = busy;
     $('finish-sign-in').disabled = busy;
-    $('welcome-heading').textContent = verified ? 'You’re signed in.' : 'Your music. Your space.';
-    $('account-intro').textContent = verified ? 'Search for something you love.' : 'Sign in with Google to connect your account.';
+    if (verified) {
+      $('welcome-heading').textContent = 'You’re signed in.';
+      $('account-intro').textContent = 'Search for something you love.';
+    } else if (guest) {
+      $('welcome-heading').textContent = 'Browsing as Guest.';
+      $('account-intro').textContent = 'Browse, search, and play right away, or sign in to sync your YouTube Music library.';
+    } else if (showRetryBanner) {
+      $('welcome-heading').textContent = 'Saved session paused.';
+      $('account-intro').textContent = 'Your Google sign-in is still saved. Retry connecting, or continue without signing in.';
+    } else {
+      $('welcome-heading').textContent = 'Your music. Your space.';
+      $('account-intro').textContent = 'Sign in with Google to connect your account.';
+    }
+    const welcomeEl = $('welcome-section');
+    if (welcomeEl) welcomeEl.hidden = verified || guest;
     document.documentElement.dataset.accountVerified = String(verified);
-    if (publishedState !== verified) {
-      publishedState = verified;
-      window.dispatchEvent(new CustomEvent('kyuutube-account', { detail: { connected: verified } }));
+    document.documentElement.dataset.guestMode = String(guest);
+    const nextKey = `${verified}:${guest}`;
+    if (publishedState !== nextKey) {
+      publishedState = nextKey;
+      window.dispatchEvent(new CustomEvent('kyuutube-account', { detail: { connected: verified, guest } }));
     }
   }
   function messageFor(error) {
     const message = String(error);
+    if (message.includes('did not verify this account')) return 'YouTube Music did not verify this account. Try finishing sign-in again.';
     if (message.includes('Finish signing in')) return 'Finish signing in in the login window, then try again.';
     if (message.includes('not available in this build')) return 'Sign-in isn’t available in this build.';
     if (/credential store|credentials|securely save/i.test(message) && !message.includes('Local credentials removed')) return 'Unlock your device’s password store, then try again.';
@@ -62,48 +100,111 @@
       busy = false;
       signingIn = false;
       render();
+      if (queuedAutoFinish && loginPending && !verified) {
+        queuedAutoFinish = false;
+        finishLogin();
+      }
     }
   }
   const restore = () => run(async () => {
     verified = false;
+    transientRestoreError = null;
     render();
     status('Connecting…');
     await inspectSession();
     if (!available) { status('Sign-in isn’t available in this build.'); return; }
     if (hasSession) {
-      await invoke('restore_google_session');
-      verified = true;
+      try {
+        await invoke('restore_google_session');
+        verified = true;
+        guest = false;
+        transientRestoreError = null;
+      } catch (error) {
+        try { await inspectSession(); } catch (_) { /* Keep last known hasSession state. */ }
+        if (hasSession && !isAuthRejection(error)) {
+          transientRestoreError = messageFor(error);
+          status(transientRestoreError);
+          $('retry-account').hidden = false;
+          return;
+        }
+        transientRestoreError = null;
+        throw error;
+      }
     }
     status('');
   });
-  $('google-sign-in').onclick = () => run(async () => {
+  const startSignIn = () => run(async () => {
+    transientRestoreError = null;
     await invoke('begin_music_login');
+    loginPending = true;
     $('finish-sign-in').hidden = false;
     $('cancel-sign-in').hidden = false;
-    status('Sign in in the login window, then choose Finish sign-in.');
+    status('Sign in in the login window. Sign-in will complete automatically, or choose Finish sign-in.');
   });
-  $('finish-sign-in').onclick = () => run(async () => {
+  const finishLogin = () => run(async () => {
+    transientRestoreError = null;
     status('Connecting…');
     await invoke('finish_music_login');
-    hasSession = true; verified = true;
+    hasSession = true;
+    verified = true;
+    guest = false;
+    loginPending = false;
     $('finish-sign-in').hidden = true;
     status('');
   });
+  const enterGuestMode = () => {
+    if (busy || verified) return;
+    guest = true;
+    status('');
+    render();
+  };
+  $('google-sign-in').onclick = startSignIn;
+  $('finish-sign-in').onclick = finishLogin;
+  const guestBtn = $('continue-guest');
+  if (guestBtn) guestBtn.onclick = enterGuestMode;
   $('cancel-sign-in').onclick = async () => {
+    loginPending = false;
     await invoke('cancel_music_login');
     $('finish-sign-in').hidden = true; $('cancel-sign-in').hidden = true;
     status('Sign-in cancelled.');
   };
-  $('disconnect-google').onclick = () => run(async () => {
+  const signOut = () => run(async () => {
     verified = false;
+    guest = false;
+    loginPending = false;
+    transientRestoreError = null;
     render();
     status('Signing out…');
     await invoke('disconnect_google');
     hasSession = false;
     status('');
   });
+  $('disconnect-google').onclick = signOut;
   $('retry-account').onclick = restore;
+  const sessionRetryBtn = $('session-retry-btn');
+  if (sessionRetryBtn) sessionRetryBtn.onclick = restore;
   $('about-open').onclick = () => $('about-dialog').showModal();
   $('about-close').onclick = () => $('about-dialog').close();
+
+  const listen = window.__TAURI__?.event?.listen;
+  if (typeof listen === 'function') {
+    Promise.resolve(listen('music-login-ready', () => {
+      if (!loginPending || verified) return;
+      if (busy) {
+        queuedAutoFinish = true;
+      } else {
+        finishLogin();
+      }
+    })).catch(() => {});
+  }
+
+  window.__KYUUTUBE_ACCOUNT__ = {
+    enterGuestMode,
+    startSignIn,
+    signOut,
+    restore,
+    getState: () => ({ verified, guest, hasSession, available, transientRestoreError }),
+  };
+
   restore();
 })();

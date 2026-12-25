@@ -13,6 +13,7 @@ on:
       - 'tools/package_spike.py'
       - 'tools/make_sample.py'
       - 'tools/Measure-ProcessTree.ps1'
+      - 'tools/run_windows_perf.ps1'
       - 'tools/package_alpha.py'
       - 'docs/FEASIBILITY_BUILD.md'
   pull_request:
@@ -68,10 +69,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libmpv2
-      - name: Account screen state tests
+      - name: Frontend UI and release gate tests
         shell: bash
         run: |
-          node --test tests/account-ui.test.mjs tests/music-ui.test.mjs tests/official-ui.test.mjs tests/native-session-ui.test.mjs
+          node --test tests/*.test.mjs
           python3 -m unittest discover -s tests -p test_release_provisioning.py
       - name: Generate local test sample
         shell: bash
@@ -79,13 +80,14 @@ jobs:
       - name: Compile the feasibility executables
         shell: bash
         run: cargo +1.92.0 build --release --locked --workspace --target ${{ matrix.target }}
-      - name: Account OAuth tests on native targets (no real Google credentials)
+      - name: Workspace unit tests on native targets (no real Google credentials)
         shell: bash
         run: |
           if [ "$(rustc +1.92.0 -vV | sed -n 's/^host: //p')" = '${{ matrix.target }}' ]; then
-            cargo +1.92.0 test --locked -p kyuutube-desktop-spike -p kyuutube-youtube-account --target ${{ matrix.target }}
+            cargo +1.92.0 test --locked -p kyuutube-desktop-spike -p kyuutube-youtube-account -p kyuutube-core --target ${{ matrix.target }}
+            cargo +1.92.0 test --locked -p kyuutube-audio-spike --lib --target ${{ matrix.target }}
           else
-            echo 'Cross-compiled target: account tests require a matching runner.'
+            echo 'Cross-compiled target: unit tests require a matching runner.'
           fi
       - name: Linux native integration tests
         if: runner.os == 'Linux'
@@ -107,6 +109,14 @@ jobs:
       - name: Assemble diagnostic artifact (no bundled mpv)
         shell: bash
         run: python3 tools/package_spike.py ${{ matrix.target }}
+      - name: Build Windows installer into releases/ (final build in builds/)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Test-Path -LiteralPath "target\${{ matrix.target }}\release\libmpv-2.dll") {
+            & .\tools\build_installer.ps1 -ReleaseDir "target\${{ matrix.target }}\release"
+            Copy-Item -LiteralPath "releases\kYuutube-*-windows-x86_64-setup.exe" -Destination "dist\" -Force
+          }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: feasibility-${{ matrix.target }}

@@ -1,8 +1,29 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>kYuutube · Audio diagnostics</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
-<body><main id="main"><header><a href="index.html">Back to kYuutube</a><h1>Audio diagnostics</h1><p>Play a configured local sample to test the audio engine.</p></header>
+<html lang="en" data-theme="dark" data-contrast="standard" data-palette="violet" data-roundness="balanced"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kokis Player · Audio diagnostics</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
+<body>
+<a href="#main" class="skip-link">Skip to main content</a>
+<header id="app-titlebar" class="app-titlebar" data-tauri-drag-region>
+  <div class="titlebar-left" data-tauri-drag-region>
+    <span class="titlebar-brand" data-tauri-drag-region aria-label="Kokis Player" title="Kokis Player"><img src="kokis-icon.png" class="app-brand-icon" alt="Kokis Player"></span>
+    <span class="titlebar-title" data-tauri-drag-region>Kokis Player</span>
+    <span id="titlebar-mode-badge" class="titlebar-badge">Diagnostics</span>
+  </div>
+  <div class="titlebar-controls" role="group" aria-label="Window controls" data-tauri-drag-region="false">
+    <button id="win-minimize" class="titlebar-btn" type="button" aria-label="Minimize window">
+      <svg class="titlebar-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8"/></svg>
+    </button>
+    <button id="win-maximize" class="titlebar-btn" type="button" aria-label="Maximize window" aria-pressed="false">
+      <svg id="win-icon-max" class="titlebar-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2h8v8H2z"/></svg>
+      <svg id="win-icon-restore" class="titlebar-icon" viewBox="0 0 12 12" aria-hidden="true" hidden><path d="M4 2h6v6M2 4h6v6H2z"/></svg>
+    </button>
+    <button id="win-close" class="titlebar-btn titlebar-btn-close" type="button" aria-label="Close window">
+      <svg class="titlebar-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>
+    </button>
+  </div>
+</header>
+<main id="main"><header class="diagnostics-header"><a href="index.html" class="md3-back-icon-btn tonal" aria-label="Back to Kokis Player" title="Back to Kokis Player"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m0 0l6 6m-6-6l6-6"/></svg></a><h1>Audio diagnostics</h1><p>Play a configured local sample to test the audio engine.</p></header>
 <section class="player" aria-labelledby="track"><div class="art" aria-hidden="true">♪</div><div><p class="eyebrow">Local sample</p><h2 id="track">Audio test</h2><p id="state" role="status" aria-live="polite">Ready to test</p></div>
-<div class="controls"><button id="play">Play sample</button><button id="pause" disabled>Pause</button></div>
+<div class="controls"><button id="play" type="button">Play sample</button><button id="pause" type="button" disabled>Pause</button></div>
 <label for="seek">Position <output id="elapsed">0:00</output></label><input id="seek" type="range" min="0" max="1" step="0.1" value="0" disabled>
-<label for="volume">Volume</label><input id="volume" type="range" min="0" max="100" value="70" disabled></section>
+<label for="volume">Volume</label><input id="volume" class="md3-volume-slider" type="range" min="0" max="100" value="70" disabled></section>
 </main></body></html>

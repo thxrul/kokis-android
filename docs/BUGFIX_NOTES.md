@@ -1,0 +1,422 @@
+# Bug Fix and Feature Notes
+
+This file records root causes and fixes so later work does not reintroduce them.
+
+## 1. Random text when lyrics are unavailable
+
+**Cause:** The backend trusted lyric providers and the YouTube Music description shelf too much. An unrelated page, JSON error payload, HTML document, LRC metadata tag block, or a normal video/artist description could be returned as plain lyrics. The frontend also kept the previous track's lyric DOM when a new track had no valid lyrics, so stale or junk text stayed visible.
+
+**Fix:**
+- Rust `crates/youtube-account/src/lyrics.rs`: added validation helpers (`looks_like_markup_or_payload`, `is_junk_lyric_line`). Plain-text building and LRC parsing reject HTML/JSON/script/metadata/placeholder text. NetEase, QQ Music, and KuGou no longer fall back to raw metadata blobs. Generic JSON providers reject error payloads and results with mismatched title/artist metadata.
+- Rust `crates/youtube-account/src/music_parse.rs`: `musicDescriptionShelfRenderer` is accepted as lyrics only when its footer/source names a lyrics attribution (`lyric`, `musixmatch`, `genius`, `lrc`). Scripts, HTML, and noise are rejected.
+- JS `web/shell.js`: `loadSheetLyrics` clears lyric panes before loading. `renderLyrics` filters synced and plain lines through `sanitizeLyricsText`/`isJunkLyricLine`, hides the source for empty results, and shows `No lyrics available for this track.` when no real text remains.
+
+## 2. Choppy queue and menu scrolling
+
+**Cause:** The queue drawer scrolled its whole shell while a full-panel `backdrop-filter: blur(...)` sat behind moving rows, so the GPU/CPU had to re-blur every frame. The queue list was also rebuilt on every sync even when the tracks did not change, row thumbnails created detached `new Image()` probes, lyric lines all carried `will-change: transform, opacity` plus forced `translateZ(0)` layers, and synced lyric highlighting rewrote every line's `className` on each update.
+
+**Fix:**
+- `web/style.css`: `.queue-drawer` is now an opaque MD3 surface with no backdrop blur and `overflow: hidden`; only `#queue-list` scrolls with `overscroll-behavior: contain` and light containment.
+- `web/shell.js`: `renderQueue` computes a render signature and skips rebuilding lists when tracks and current index are unchanged. `mountProgressiveThumb` loads images directly through `<img>` without a detached probe. `highlightSyncedLyric` writes `className` only when the class changes.
+- `web/style.css`: removed base `will-change` and forced `translateZ(0)` from all `.lyrics-list li`; only `.active-line` keeps `will-change`.
+
+## 3. Titlebar does not match fullscreen lyrics tint
+
+**Cause:** The fullscreen lyrics overlay sits below the fixed titlebar, and `openNowPlayingSheet` adds `body.sheet-open`, but no CSS reacted to that class on `#app-titlebar`. The titlebar kept its light glass gradient over the dark sheet.
+
+**Fix:** `web/style.css` adds `body.sheet-open #app-titlebar` rules that use the dark lyrics surface tokens (`--md-lyrics-surface`, `--md-lyrics-fg`, `--md-lyrics-ctrl-bg`) for the bar, title, badge, and window buttons, and disable backdrop blur while the sheet is open.
+
+## 4. Settings as an in-app categorized window
+
+**Cause:** Settings were a full page view (`#view-settings`), not an in-app window.
+
+**Fix:** `web/index.html` replaces that page with `<dialog id="settings-window">` containing a header, close button, sidebar tabs (`settings-tab-*`), and panes (`settings-pane-*`). All existing control IDs remain. `web/shell.js` adds `openSettingsWindow`, `closeSettingsWindow`, `selectSettingsTab`; `navigateTo('settings')` opens the dialog without changing the active page view. Close button, backdrop click, and Escape close it. `web/style.css` styles it with the MD3 glass tokens, compact rows/cards, responsive mobile layout, and fallbacks for high contrast, blur off, and reduced transparency.
+
+## 5. Shift + slider round to 10
+
+**Cause:** Range inputs used their native small steps.
+
+**Fix:** `web/shell.js` adds `quantizeShiftValue` and `initShiftSliderSnapping`. Sliders with a span of at least 20 (seek scrubbers and narrow tempo/pitch ranges excluded) snap to the nearest valid multiple of 10 and keep stepping by 10 while Shift is held. The helper is exposed on `window.__KYUUTUBE_SHELL__`.
+
+## Tests
+
+- Updated the old navigation test that expected `#view-settings` to be a page.
+- Added tests for settings window tabs/close, Shift quantization, and lyrics junk/empty cleanup.
+- Updated a backend lyrics cache fixture footer from `Source: Test` to a valid `Source: LyricFind` attribution.
+
+## 8. Fullscreen lyrics smoothness, accent hover, titlebar fit, M3 settings, lyrics glow slider, history window, sidebar hover contrast, and rounded covers (2026-12-25)
+
+**Change note:**
+
+1. **Fullscreen lyrics smoothness.** The active line and its neighbours now read their glow
+   from one CSS custom property (`--kyuu-lyrics-glow`) set once per settings change, so the
+   browser does not rebuild a `text-shadow` string per line. Lines keep
+   `contain: layout style`, the active line has no blur, and the smooth scroll is capped at
+   340 ms with an ease-out map so it never queues on top of a previous one.
+2. **Play/pause hover follows the accent.** `web/style.css` `button.play-pause-btn:hover` and
+   `:focus-visible` now mix the theme's `primary` with `on-primary` using the state-layer
+   opacity, so the fill and the icon both move with the dynamic accent instead of a flat
+   white or a gray.
+3. **Titlebar in fullscreen.** `web/style.css` removes the titlebar height from the fullscreen
+   sheet and the player bar inset when the sheet is open, and the sheet's top edge aligns with
+   the window top. The titlebar controls stay above the sheet.
+4. **Settings match Material 3 + blur.** `web/style.css` makes the settings window body a
+   Material 3 list: category rows are full-width pills at 40 px, labels use `on-surface`,
+   dividers are 1 px `outline-variant`, and headings are sticky. Cards inside a pane are
+   transparent (no second card layer). `web/index.html` adds a "Lyrics glow" slider in the
+   Lyrics pane. The window follows the high-contrast and blur-off fallbacks, and the rounded
+   corners follow the app's roundness setting.
+5. **Lyrics glow slider.** `web/index.html` adds `#setting-lyrics-glow` (0-200%, default 100%).
+   `web/shell.js` stores it in `lyrics_glow` (0-2), applies it as `--kyuu-lyrics-glow` and
+   `data-lyrics-glow`, saves it with the other settings, and syncs the slider on load and
+   `loadSettingsAndFx`. `web/style.css` scales the active line glow by the same variable and
+   sets no glow at 0%.
+6. **History opens in a window.** `web/index.html` replaces the History page with a
+   `<dialog id="history-window">` (header, close, stats tiles, top tracks, top artists, recent
+   list). `web/shell.js` adds `openHistoryWindow`, `closeHistoryWindow`, `isHistoryWindowOpen`,
+   and wires the close button, backdrop click, Escape, Refresh and Clear. `navigateTo('history')`
+   opens the window and does not change the page view. `tests/shell-ui.test.mjs` checks the open,
+   close, reload and page-view behaviour.
+7. **Sidebar hover contrast.** `web/style.css` `.nav-btn:hover .nav-indicator` now uses
+   `on-surface` at 8% on top of `surface-container-high`, with an `on-surface`-text icon, so the
+   icon stays readable on light and dark themes. The current page keeps its `secondary-container`
+   fill.
+8. **Cover and pill corner radius match.** `web/style.css` sets `.track-thumb` and
+   `.playlist-row-thumb` to `--md-sys-shape-corner-medium`, and the row pill
+   (`.track-main-btn`, `.track-list li > .track-main-btn`) to `--md-sys-shape-corner-full`.
+   Hover and focus-within keep the same cover radius. Sharp/expressive roundness modes map the
+   cover to the `small` token so cover and pill move together.
+9. **Animated covers from Apple Music.** Not implemented. The app has no Apple Music sign-in,
+   and the MusicKit JS library needs a developer token plus a signed-in Apple Music account.
+   The backend also only has YouTube Music and the local library, so there is no account to
+   call. Adding it would need a new provider, token handling, and tests. The cover pipeline
+   (`get_artwork`, the 9-host allowlist, `cachedArtSrc`) stays unchanged.
+
+**Tests:** 72 Node tests pass (history window open/close/reload, navigation no longer switches
+the page view, settings still checks `getActiveView`), all Rust workspace tests pass, clippy
+`-D warnings` is clean, and the Python release provisioning tests pass.
+
+**Builds:** release build pass (8m 20s). `tools/build_installer.ps1` staged `builds/`
+(desktop 7,777,792 B, audio 1,503,232 B) and built
+`releases/kYuutube-0.0.1-windows-x86_64-setup.exe` (52,807,941 B). All SHA256SUMS entries
+verified with Python.
+
+**Files changed:** `web/index.html` (history window dialog, lyrics glow slider,
+`aria-haspopup` on the history button), `web/shell.js` (history window open/close, glow state,
+cover/pill roundness), `web/style.css` (settings list styling, glow variable, cover/pill radius,
+sidebar hover contrast, play/pause hover accent), `tests/shell-ui.test.mjs` (history window
+open/close/reload and page-view checks).
+
+**Performance:** `node tools/bench_frontend.mjs` on the new build: queue 500-track reorder
+8.012 ms median / 5.761 ms best, lyrics render 0.559 / 0.407 ms, highlight sweep 0.843 /
+0.769 ms, accent extraction 200.04 ms. These are on the same host as the previous round and
+show no regression from the settings/list refactor; the numbers still carry the host noise from
+the previous round, so `PERFORMANCE.md` was not changed this round.
+
+## Standing workflow rules (2026-12-24)
+
+These rules apply to every future rewrite, bugfix, performance improvement, or new feature. They are also copied to `AGENTS.md`.
+
+1. Build the release binaries and stage them in `builds/` with `tools/build_installer.ps1` (`kyuutube-desktop-spike.exe`, `kyuutube-audio-spike.exe`, `libmpv-2.dll`, `WebView2Loader.dll`, `SHA256SUMS.txt`).
+2. Build the Windows installer into `releases/` with the same script (`kYuutube-<version>-windows-x86_64-setup.exe` plus `SHA256SUMS.txt`).
+3. Clean old and unused files every time: remove `target/debug`, `target/tmp`, `target/release/{deps,build,incremental,.fingerprint,examples}`, `.rlib`, `.d`, and lock files. Keep the four runnable release files. Remove temporary files and stale outputs.
+4. Run performance tests: `tools/run_windows_perf.ps1` and `node tools/bench_frontend.mjs`. Try to improve measured bottlenecks by at least 3x. Repeat optimization rounds until a metric cannot reasonably improve, then write the measured before/after numbers and the concrete reason in `PERFORMANCE.md`.
+5. Add a detailed change note for each prompt at the end of the reply and in this file.
+
+## 6. Performance round, installer build, and cleanup workflow (2026-12-24)
+
+**Change note:**
+- Added `tools/bench_frontend.mjs`: measures accent extraction, 500-track queue reorder render, 120-line lyrics render, and synced lyric highlight sweep.
+- `web/shell.js` queue rendering now builds only visible lists, caches `safeThumbUrl` / thumbnail URL resolution, delegates row listeners to one per list, reuses keyed row elements on reorder, compares queue items field-by-field, and guards summary text writes.
+- `web/shell.js` lyrics now use `sanitizeLyricsLine` fast path and Set-based junk checks; `highlightSyncedLyric` has an unchanged-line fast path and updates only +/-3 lines near the active change.
+- Exposed `renderLyrics` and `highlightSyncedLyric` on `window.__KYUUTUBE_SHELL__` for tests/benchmarks.
+- Test harness `dispatchEvent` now bubbles to `parentNode`, sets a default `target`, and respects `stopPropagation`, matching real DOM delegation behavior. All 71 Node tests, 4 Python tests, release core/account tests and benchmark tests pass.
+- Queue 500-track reorder render improved from 41.07 ms median to 8.41 ms (4.88x). Lyrics render improved 0.559 ms to 0.406 ms (1.38x); accent extraction is unchanged after LUT/cache trials measured slower; remaining floor reasons are recorded in `PERFORMANCE.md`.
+- Release build (`10m 38s`) produced desktop 7,767,040 B and audio 1,503,232 B. `tools/build_installer.ps1` staged `builds/` and built `releases/kYuutube-0.0.1-windows-x86_64-setup.exe` (52,802,007 B) with SHA256SUMS.
+- Cleaned `target/debug`, `target/tmp`, intermediate `target/release` directories, `.rlib/.d/lock` files, and temporary scripts/logs. `target/release` keeps only the 4 runnable files; project size after cleanup is 310 MiB.
+- Windows perf results and steady-state trace are in `reports/windows-perf.json` and `reports/windows-perf-steady-state.json` (steady-state CPU 0.00% avg/max; RSS 376.98 MiB, private 235.61 MiB; queue 0.72 ms, history 0.31 ms, playlist 0.29 ms, audio_fx 3.43 ms).
+- Standing workflow rules were added to `AGENTS.md` and this file.
+
+## 7. Downloads reliability, clearer errors, shared UI helpers, recent searches, sheet focus, hardened CSP (2026-12-24/25)
+
+**Change note:**
+
+1. **Download reliability.** `src-tauri/src/main.rs` adds a `downloads_in_flight` set with
+   `try_begin_download` / `finish_download` and an RAII `DownloadLease`, so a second request
+   for the same track is rejected with `Download already in progress` instead of writing two
+   files. `web/shell.js` tracks running jobs in a `downloadJobs` map, marks the buttons with
+   `data-download-id`, disables the matching download button while the job runs, shows an
+   `Active downloads` row with percent, and refreshes the Downloads view when a job ends.
+   `web/music.js` sets `data-download-id` on its download action buttons.
+2. **Saved files are verified.** `crates/kyuutube-core/src/downloads.rs` adds
+   `DownloadManager::verify_integrity`, which re-hashes the saved file with SHA-256 and compares
+   it with the recorded digest. It runs before offline playback and before export. A damaged
+   file is refused with `Saved download is damaged. Remove it and download again.` The check has
+   no result cache: an earlier cache hid a corrupted file in the test.
+3. **Clearer errors.** `DownloadProgressEvent` now carries `file_name` and `error`, and the
+   backend sends them on progress, completion and failure. `web/ui-common.js` adds
+   `describeError`, which maps backend detail text (timeout, offline, sign-in, protected track,
+   missing libmpv, damaged file, duplicate download) to short user text. `web/shell.js`
+   `notifyError` keeps the caller prefix and maps only the detail. `web/music.js` `message()`
+   uses the same mapping.
+4. **No duplicate media UI code.** The new `web/ui-common.js` holds the thumbnail host
+   allowlist and cache, `cachedArtSrc`, `deriveLowResThumb`, `makeThumbImg`, `setSvgHidden`,
+   `createSvgIcon` and `isYt4x3Thumb`. `music.js` and `shell.js` now use these and no longer
+   keep their own copies. `index.html` loads it before the other scripts. The no-innerHTML scan
+   in `tests/md3-contrast.test.mjs` includes the new file.
+5. **Recent searches.** `web/music.js` keeps up to 10 searches in
+   `localStorage['kyuutube.recentSearches']`, de-duplicated and newest first. The chips show
+   only while the search box is empty, run the search again when clicked, and have a `Clear`
+   button. `index.html` and `style.css` add the markup and styles.
+6. **Now Playing focus.** `web/shell.js` stores the opener element when the sheet opens, moves
+   focus to `#sheet-close`, keeps Tab and Shift+Tab inside the sheet, and returns focus to the
+   opener when the sheet closes. It still uses `show()` rather than `showModal()` so the rest of
+   the page stays usable.
+7. **Hardened CSP.** `src-tauri/tauri.conf.json` adds `object-src 'none'; base-uri 'none';
+   form-action 'none'; frame-ancestors 'none'`.
+8. **Tests.** `tests/shell-ui.test.mjs` and `tests/music-ui.test.mjs` load `ui-common.js` through a
+   `runUi` helper; a new recent-search test covers chips, re-run and clear. `kyuutube-core` now
+   checks a real SHA-256: good file verifies, a damaged file fails, and the restored file
+   verifies again. All 72 Node tests, 4 Python tests, the full Rust workspace tests and
+   clippy (`-D warnings`) pass.
+9. **Builds.** `cargo build --release --locked --workspace` passed in 4m 59s.
+   `tools/build_installer.ps1` staged `builds/` (desktop 7,776,768 B, audio 1,503,232 B) and
+   built `releases/kYuutube-0.0.1-windows-x86_64-setup.exe` (52,806,091 B) with SHA256SUMS.
+10. **Performance.** Frontend: queue 500-track reorder 7.18 ms median, lyrics render 0.495 ms,
+    highlight sweep 0.863 ms, accent extraction 155.59 ms. Steady-state idle CPU 0.00%.
+    Detailed numbers and reasons are in `PERFORMANCE.md`.
+## 9. Audit of the last 11 UI/UX requirements: fullscreen focus lyrics, hover-only mini bar, settings hover lag, glow persistence (2026-12-25)
+
+**Change note:**
+
+1. **Fullscreen titlebar (requirement 3, finished).** `#now-playing-sheet.immersive-sheet`
+   now uses `inset: 0; height: 100vh; max-height: 100vh`. It covers the whole window. While
+   the sheet is open, `body.sheet-open .app-titlebar` has a transparent background, no border
+   and no blur, so the sheet tint shows behind the window buttons. `#sheet-close` moves down
+   to `calc(var(--titlebar-height) + var(--md-sys-spacing-3))` so it clears the window buttons.
+2. **Lyrics choppiness (requirement 1, improved).** Removed `text-shadow` from the
+   `.lyrics-list li` transition list. Only `opacity`, `transform` and `filter` animate, with
+   an ease-out curve. The glow is a CSS variable, so a glow change does not restart the
+   transition.
+3. **Lyrics focus mode (requirement 11, new).** Pressing the cover art in the fullscreen
+   sheet enters lyrics focus mode. `web/index.html` adds `#sheet-art-focus` (a transparent
+   button that covers the art stage) and, inside `#now-playing-sheet`, the
+   `#sheet-focus-zone` at the bottom edge. `web/style.css` adds `#now-playing-sheet.lyrics-focus`
+   rules: the art stage, left column and queue panel are hidden, the layout is one column,
+   and the lyrics fill the width. `#sheet-focus-bar` is a small pill (36 px cover, title,
+   artist, previous, play/pause, next). It is hidden (`opacity: 0`, `pointer-events: none`)
+   and appears only on `.sheet-focus-zone:hover` or `:focus-within` at the bottom edge.
+   `web/shell.js` adds `sheetLyricsFocus`, `setSheetLyricsFocus(on)`, `isSheetLyricsFocus()`,
+   wiring for all five buttons, the mini cover crossfade (`crossfadeArtInto`), the title and
+   artist sync, the play/pause icon and `aria-label` sync, and a reset in
+   `closeNowPlayingSheet()`. Pressing the mini cover returns to the full art view.
+4. **Settings hover lag (requirement 6, finished).** The `backdrop-filter` on
+   `.settings-window` and `.history-window` moved to their `::before` pseudo-element
+   (absolute, `border-radius: var(--md-sys-shape-corner-extra-large)`, no longer
+   `inherit`). The dialog itself is transparent with `isolation: isolate`; the
+   `.settings-window-shell` / `.history-window-shell` sit on `z-index: 1` with
+   `transform: translateZ(0); contain: layout style paint;`, the panes use
+   `contain: layout style paint` and each pane uses `contain: layout style`. Row hover now
+   repaints only the contained layer, not the blurred backdrop. The high-contrast and
+   blur-off fallbacks now clear the blur on `::before` and paint the solid colour on the dialog.
+5. **Lyrics glow is stored in the backend settings (requirement 5, finished).**
+   `AppSettings` in `crates/kyuutube-core/src/settings.rs` gains `lyrics_glow: f32`
+   (default `1.0`). `validate()` rejects values outside `0.0..=2.0` and non-finite values;
+   `sanitized()` clamps to the same range. The value is saved with the other settings and
+   included in backups.
+6. **Tests.** `tests/md3-contrast.test.mjs` now asserts the full-window sheet inset, the
+   transparent titlebar, the focus-mode markup and CSS, the hover-only focus bar, and the
+   `::before` blur layers. A new `tests/shell-ui.test.mjs` test enters focus mode, checks the
+   mini bar title/artist and buttons, exits through the mini cover, and checks the reset on
+   close. `kyuutube-core` adds validation and clamp checks for `lyrics_glow`.
+   All 73 Node tests, 4 Python tests, `cargo check`, `cargo clippy -- -D warnings` and all
+   Rust workspace tests pass.
+7. **Builds and installer.** `cargo build --release --locked --workspace` passed.
+   `tools/build_installer.ps1` staged `builds/` (desktop 7,783,424 B, audio 1,503,232 B) and
+   built `releases/kYuutube-0.0.1-windows-x86_64-setup.exe` (52,809,516 B). SHA256SUMS for
+   both folders verified by re-hashing.
+8. **Performance.** Frontend bench: queue 500-track reorder 7.03 ms median, lyrics render
+   0.566 ms, highlight sweep 0.989 ms, accent extraction 136.27 ms. Windows run: startup
+   1170.9 / 1243.9 ms, idle CPU 11.49% avg (noisy host), steady-state follow-up 0.00% CPU,
+   RSS 388.06 MiB, private 239.07 MiB; core queue 0.79 ms, history 0.28 ms, playlist 0.19 ms,
+   audio_fx 3.61 ms. Details are in `PERFORMANCE.md`.
+9. **Cleanup.** Removed `target/debug`, `target/tmp`, intermediate `target/release`
+   directories, `.rlib/.d/lock` files, and temporary scripts and logs. `target/release` keeps
+   only the four runnable files.
+10. **Not changed.** `cargo fmt --check` reports 152 diffs on this checkout, all pre-existing
+   (the repo uses CRLF line endings; rustfmt runs with LF here). No formatting change was made
+   to keep the diff small. Animated Apple Music covers stay out of scope (reasons in section 8).
+   The CSS and layout changes were not viewed in the running app.
+## 10. Live visual check of fullscreen lyrics and settings; framed cover art focus fix (2026-12-25)
+
+**Change note:**
+
+1. **Live check.** I ran the built app (`target/release/kyuutube-desktop-spike.exe`), played
+   *Roxanne* from the CHASE ATLANTIC playlist, opened the fullscreen lyrics sheet from the
+   player-bar cover, and checked the four items in the running app:
+   - Transparent titlebar: the sheet fills the window. The `kYuutube` title, the `Signed in`
+     chip and the window buttons sit over the lyrics tint. The close button sits below them.
+   - Focus mode: pressing the cover art hides the art, the left column and the queue. The
+     lyrics become a single centered column.
+   - Bottom bar: it is hidden while the pointer is away from the bottom edge. When the
+     pointer enters the bottom strip, the pill appears with the cover, title, artist,
+     previous, play/pause and next. Pressing the small cover returns to the full art view.
+   - Settings: the window shows the blurred backdrop, the category list and the M3 rows.
+     Row hover smoothness cannot be judged from still screenshots and the test tools have no
+     free pointer-move action, so it stays unmeasured. The blur layer, contained panes and
+     composited shell are in place as described in section 9.
+2. **Bug found and fixed.** In the "framed" fullscreen art style (the saved setting on this
+   machine), pressing the cover art did nothing. The visible cover is `#sheet-framed-art`
+   inside `.sheet-left-overlay` (z-index 2), which covered the `#sheet-art-focus` button
+   (z-index 1). That button only covered the "blended" layout.
+   - `web/index.html`: `#sheet-framed-art` is now a `<button type="button">` with
+     `aria-label="Show lyrics only"`. `#sheet-art-focus` keeps the same label for the blended
+     layout.
+   - `web/style.css`: the framed art button has `padding: 0; border: 0; cursor: pointer` and a
+     focus-visible outline. `html[data-fullscreen-art="framed"] .sheet-art-focus-btn` is
+     `display: none`, so there is only one focus target in that mode.
+   - `web/shell.js`: `#sheet-framed-art` click calls `setSheetLyricsFocus(true)`.
+   - After the fix I rebuilt and re-checked in the app: pressing the framed cover enters focus
+     mode; the hover bottom bar appears; pressing the mini cover exits focus mode.
+3. **Tests.** `tests/md3-contrast.test.mjs` checks both "Show lyrics only" buttons;
+   `tests/shell-ui.test.mjs` covers the framed cover click and `aria-pressed`. All 73 Node
+   tests, 4 Python tests pass. Rust code did not change since section 9, where check, clippy,
+   tests and release build passed.
+4. **Builds and installer.** Release build passed (`BUILD:0`). `builds/` holds the same desktop
+   7,783,424 B and audio 1,503,232 B files. `releases/kYuutube-0.0.1-windows-x86_64-setup.exe`
+   is 52,809,494 B. SHA256SUMS for both folders verified by re-hashing.
+5. **Performance.** Frontend bench: queue reorder 9.39 ms median, lyrics render 0.685 ms,
+   highlight sweep 0.941 ms, accent extraction 227.06 ms (load-dependent). Windows run:
+   startup 415.4 / 487.6 ms, idle CPU 0.00% avg, RSS 381.92 MiB, private 246.1 MiB, 7 processes;
+   core queue 1.04 ms, history 0.45 ms, playlist 0.29 ms, audio_fx 5.11 ms.
+6. **Cleanup.** Removed the intermediate `target/release` directories, `.rlib/.d/lock` files,
+   the target bench output, and temporary logs. `target/release` keeps only the four runnable
+   files.
+
+## 11. Animated Apple Music covers, titlebar chip removal, spring motion, theme play button, compact rows, full cover/pill radius, settings slider width (2026-12-25)
+
+### Animated cover art from Apple Music (was not implemented before this round)
+- Added `crates/youtube-account/src/motion.rs`. Flow: iTunes/AMP web bundle token (268-char AMPWebPlay JWT, cached in memory, never on disk) -> `amp-api.music.apple.com/v1/catalog/us/search` (`types=songs`, `extend=editorialVideo`) picks the best album id with the existing scoring -> album `?extend=editorialVideo` gives `editorialVideo.motionDetailSquare.video` (HLS master) -> master playlist parsed for an H.264 (`avc1`) square variant, preferring 480p-768p (default 486p for From Zero) -> variant `.m3u8` becomes its direct MP4 (`...-.mp4`).
+- New `get_animated_artwork` Tauri command, guarded to the main window like `get_artwork`. Only MP4 URLs on `https://mvod.itunes.apple.com/` are accepted; everything else is dropped. 6-hour in-memory cache, 96 entries, no disk writes. CSP got `media-src https://mvod.itunes.apple.com`.
+- Verified live: "The Emptiness Machine" by Linkin Park returns `P915447347_Anull_video_gr210_sdr_486x486-.mp4` (HTTP 200, video/mp4). Some albums have no editorialVideo and simply get no animation.
+- Frontend: new "Animated Apple Music covers" toggle in Settings (default on), one request per track (64-entry cache), a muted looping `.cover-motion` video over the player-bar cover and the sheet/framed/focus art, paused or detached when the sheet closes, lyrics focus toggles, or when the setting is off or motion is reduced.
+
+### Removed and polished
+- Removed `#titlebar-mode-badge` ("Signed in" chip) from `web/index.html` and its JS/CSS; native-account.js and the affected tests updated. The badge is gone everywhere (settings keeps its own account badge).
+- Fullscreen play/pause hover, focus and active now mix the theme's `on-surface`/`on-secondary-container`/primary colors instead of a near-white lyrics background (paused state included); the old rule would have gone white.
+- Motion: added `--md-sys-motion-easing-spring` / `-spring-soft` and applied spring timing to hover/press transforms, `nav-indicator`, media cards, segmented and chip controls. `prefers-reduced-motion` and `data-motion="reduced"` still disable all movement.
+- Sidebar hover pill now uses `surface-container-high 8%` with no inset ring and a full radius at every width; the old 55% surface and ring no longer match the active pill.
+- Song/playlist rows and their covers are one full pill radius at rest and on hover, and the settings thumb follows it. Rows and track buttons are compact (4px gap, 2px vertical padding, 0px title gap); the 44px thumb and touch targets are unchanged.
+- Settings sliders now take the full row width (removed the 160px cap) and the accent hue slider matches.
+
+### Tests and build
+- Node 75/75 (new: animated cover mounts only for allowlisted MP4s and honors the setting; new: polish assertions for chip removal, paused play button, slider width, full radius, sidebar pill). Rust 13+90 workspace tests pass; clippy clean (`-D warnings`).
+- Release build OK (a clean release rebuild also passed after the cleanup). Installer and standalone builds rebuilt and SHA256-verified (builds/ sums match target/release, installer SHA recorded in releases/SHA256SUMS.txt).
+
+## 12. Animated cover reliability, lyrics gibberish hardening, frontend hot-path optimizations & standalone build staging (2026-12-25)
+
+### Animated Apple Music covers (`crates/youtube-account/src/artwork.rs`, `motion.rs`, `web/shell.js`, `web/music.js`, `web/style.css`)
+- **Diacritics & edition stripping (`artwork.rs`):** Added `fold_latin_diacritics` in `normalize_match_text` and extended `clean_artwork_title` with `strip_edition_suffixes` (`Remastered`, `20xx Remaster`, `Explicit`, `Clean`, `Deluxe`, `Album/Single Version`, `Radio Edit`, `- Single`), preserving non-edition variants like `(Remix)`.
+- **Combined search & multi-candidate fallback (`motion.rs`):** Switched to combined `types=songs,albums&limit=10&extend=editorialVideo` search (direct album match first; otherwise up to 5 distinct qualifying album IDs batch-fetched in one call with exact-album `+30` boost, plus primary-artist/clean-title retry).
+- **Editorial video & HLS parsing (`motion.rs`):** Case-insensitive `square`/`1x1` key lookup; quoted-attribute `#EXT-X-STREAM-INF` parsing filtering for near-square H.264 (`avc1`, 10% aspect tolerance, preferring smallest width in `480..=1080`); `parse_variant_m3u8_mp4` reads `#EXT-X-MAP` or `.mp4` URI (fallback to `variant_to_mp4_url`). Added HTTP 401/403 token refresh retry, split cache TTLs (6 h positive / 5 m negative / transient never cached), `pool_max_idle_per_host(4)`, and `[motion] track=... step=... detail=...` logging.
+- **Disk cache & UI integration (`src-tauri/src/main.rs`, `web/shell.js`, `web/music.js`, `web/style.css`):** Positive-only 6 h disk cache for `get_animated_artwork`. `resolveAnimatedCover` now fires on `playbackTrackChanged` regardless of `get_artwork`. `.cover-motion` survives cover updates, fades in (`0 -> 1`, 220 ms ease; disabled under reduced motion), clears `.is-ready` on `src` change, and removes on `error`.
+
+### Lyrics gibberish & mismatch hardening (`crates/youtube-account/src/lyrics.rs`, `music_parse.rs`, `lib.rs`, `src-tauri/src/main.rs`, `web/shell.js`)
+- Removed duplicate dead `get_lyrics_multi_id` definitions. Added `fold_latin_diacritics` and edition suffix stripping in `clean_query_title`.
+- Added Musixmatch track-match verification (`musixmatch_track_matches`) and commercial footer stripping. Added NDJSON rejection (`is_json_line`) in `is_junk_lyric_line`.
+- Balanced `skip_balanced_div` + `strip_genius_header_boilerplate` for Genius HTML. Added `is_decoded_lyric_text_sane` for QQ/KuGou (rejects `krc1`, control bytes, BOM+`\u{FFFD}`).
+- Added exported `is_valid_lyrics_result` + `is_plausible_lyrics_for_query` (control chars, excess `\u{FFFD}`, >15% code/markup/JSON punctuation, >64-char base64/opaque tokens, CJK-provider script mismatch on Latin queries) across `lyrics.rs`, `music_parse.rs`, and `main.rs` (`get_lyrics` cache key bumped to `v2:{video_id}`).
+- Frontend `sanitizeLyricsLine`/`sanitizeLyricsText` reject `\u{FFFD}`, Musixmatch footer, NDJSON lines, and >64-char base64-like tokens.
+
+### Frontend hot-path optimizations (`web/shell.js`, `web/style.css`)
+- `extractAccentFromRgba`: cached reusable `Float64Array(36)` trig/weight buckets + `Float32Array(1025)` `cbrt` LUT, grayscale early-out, quadratic spatial falloff, fast octant `atan2`.
+- `renderQueueList`: cached row index/current flags, plain `id` key fast path, minimal `insertBefore` moves / direct `replaceChildren`.
+- `renderLyrics` / `highlightSyncedLyric`: shared click/keydown handlers, O(1) incremental active-line check + binary search fallback, skips `Date.now()` when `lyricsUserScrollUntil === 0`.
+- Removed dead titlebar badge CSS rule and `.track-list li` `box-shadow` transition.
+
+### Verification, live 5-song check & benchmarks
+- **Automated checks:** Node tests **77/77** pass; Python release provisioning tests **4/4** pass; Cargo workspace tests **142/142** pass (13 + 4 + 17 + 7 + 101); `cargo clippy --locked --workspace --all-targets -- -D warnings` clean (0 warnings).
+- **Live 5-song check** (temporary test removed after run):
+  - *The Emptiness Machine — Linkin Park* (`From Zero`): motion **OK** (`width=486`), lyrics **LRCLIB** synced (49 lines, valid).
+  - *Blinding Lights — The Weeknd* (`After Hours`): motion **OK** (`width=486`), lyrics **LRCLIB** synced (37 lines, valid).
+  - *Starboy — The Weeknd* (`Starboy`): motion **NONE** (`step=no_editorial_video detail=checked 5 candidates`), lyrics **LRCLIB** synced (64 lines, valid).
+  - *Red Hot (2021 Remaster) — Mötley Crüe* (`Shout at the Devil`): motion **OK** (`width=486`), lyrics **LRCLIB** synced (30 lines, valid).
+  - *Get Lucky — Daft Punk* (`Random Access Memories`): motion **OK** (`width=360`), lyrics **LRCLIB** synced (77 lines, valid).
+- **Benchmarks:** Frontend `extract_accent_2000_32x32_ms` **99.65 ms** (vs 172.25 ms, **1.73x**), `queue_reorder_render_500` **0.504 ms** median (vs 7.281 ms, **14.45x**), `lyrics_render_120x100` **0.413 ms** (vs 0.52 ms), `lyric_highlight_sweep_120x30` **0.775 ms** (vs 0.791 ms). Windows idle: **378.39 MiB** RSS / **236.29 MiB** Private (steady-state **385.64 MiB** / **228.10 MiB**, **0.00%** avg CPU across 12/12 samples). Core: queue **0.99 ms**, history **0.48 ms**, playlist **0.25 ms**, audio FX **3.20 ms**.
+- **Builds & staging:** `cargo build --release --locked --workspace` succeeded in 9m 39s (`kyuutube-desktop-spike.exe` 7,936,512 B, `kyuutube-audio-spike.exe` 1,506,304 B). Staged all 4 files + verified `SHA256SUMS.txt` into `F:\kYuutube\builds\`. Smoke test: `MainWindowHandle=983412` in 297.1 ms, `CloseMainWindow=True`, `ExitCode=0`, 0 lingering processes. **Installer (`releases/`) was NOT compiled** — awaiting user approval.
+
+## 13. Kokis Player rebrand, HTTP 403 playback fix, Priority-1 lyrics, 3-stage media loading, scrollbar/fullscreen/settings UX & standalone staging (2026-12-25)
+
+### Kokis Player rebrand & clean cat-with-headphones icon
+- **Icon extraction (`src-tauri/icons/*`, `web/kokis-icon.png`):** Extracted only the cat wearing headphones onto a transparent RGBA canvas with zero stars/music notes, no black halo, and opaque eyes/mouth/crevices (tight 378x389 bbox with 8% square padding -> 451x451 master, HighQualityBicubic). Generated `src-tauri/icons/icon.png` (256x256, 46,367 B), `web/kokis-icon.png` (128x128, 16,322 B), `src-tauri/icons/icon.ico` (6-entry 16..256 px, 74,679 B), and `src-tauri/icons/icon.icns` (`ic08` 256x256, 46,383 B). Visually verified `web/kokis-icon.png` clean.
+- **Branding (`src-tauri/tauri.conf.json`, `web/index.html`, `web/diagnostics.html`, `web/style.css`, `web/shell.js`, `src-tauri/src/main.rs`, `README.md`):** Updated `productName` and main window `title` to `Kokis Player`, updated titles, titlebar/sidebar/about brand icons (`.app-brand-icon` with primary `drop-shadow` + `scale(1.1)` hover and reduced-motion guard), and export folder to `Downloads\Kokis Player`. Preserved bundle identifier `com.thxrul.kyuutube.spike`, `app_data_dir`, keyring, session, cache paths, `kyuutube.*` localStorage keys, `kyuutube-account` event, and `window.__KYUUTUBE_*` globals.
+
+### Mid-track HTTP 403 playback fix (`crates/youtube-account/src/music.rs`, `lib.rs`, `crates/audio-spike/src/lib.rs`, `src-tauri/src/main.rs`)
+- **Root Cause A (InnerTube client order & PO-token cutoffs):** `WEB_REMIX` returns un-descrambled `n=` / SABR URLs and `ANDROID_VR` cuts off at 1 MiB (`1,048,576` B) without PO tokens. Added `Account::resolve_music_stream_attempt(&self, id, quality, attempt)` with per-attempt starting client rotation, forced fresh `visitorData` on `attempt > 0`, random 16-char `cpn`, and `X-Goog-Visitor-Id` + `X-Goog-Api-Format-Version: 2`. Signed-in order now starts with `VISIONOS` (guest -> auth, `X-Youtube-Client-Name: 101`) -> `TVHTML5` -> `TVHTML5_SIMPLY_EMBEDDED_PLAYER` -> `ANDROID_VR (1.65.10)` -> `IOS_MUSIC` -> `ANDROID_MUSIC` -> `IOS` -> `WEB_REMIX` (last resort).
+- **Root Cause B (Concurrent Range collision & lease budget):** Removed `spawn_audio_cache_download` in `play_music` and `spawn_prefetch_next_track` so a second concurrent Range reader never collides with mpv on the same signed `googlevideo.com` URL. Added sequential `TeeCacheWriter` (`StreamCacheTarget` + `Player::load_stream_with_options`) inside `ChunkedRangeReader` to tee byte-0-to-EOF chunks into a temp `.part.` file and atomically commit on clean EOF (aborting/cleaning up on forward seek gaps or drop). Increased `STREAM_CHUNK_BYTES` & `DOWNLOAD_CHUNK_BYTES` to 2 MiB, raised `MAX_LEASE_REFRESHES = 4` across distinct clients at both `start == 0` and `start > 0`, and wired `download_to_file_with_progress_and_refresh` into `download_track` and `download_track_direct`.
+- **Live byte-0-to-EOF verification:** Verified 3/3 tracks via `resolve_music_stream_attempt` + `ChunkedRangeReader` with 0 refreshes and 0 HTTP 403s (`4D7u5KF7SP8`: 6,214,234/6,214,234 B; `Rgrt_8mXrK8`: 4,167,100/4,167,100 B; `iJVMe_vnlEM`: 3,485,501/3,485,501 B).
+
+### Priority-1 fast lyrics loading (`crates/youtube-account/src/lyrics.rs`)
+- Tightened provider timeouts (`PROVIDER_CONNECT_TIMEOUT = 1100 ms`, `PROVIDER_REQUEST_TIMEOUT = 2400 ms`, `OVERALL_LYRICS_DEADLINE = 2800 ms`), enabled `tcp_nodelay(true)` and `pool_max_idle_per_host(4)` initialized before spawning workers, and split LRCLIB into parallel `fetch_lrclib_get` + `fetch_lrclib_search`.
+- Refactored `get_lyrics_multi` into `collect_lyrics_two_phase`: Phase 1 fast-waits (`450 ms` warm / `950 ms` cold first call) on external providers BEFORE invoking YouTube Music `next` + `browse` HTTP POSTs and immediately returns upon receiving any top-priority synced result (`synced && provider_rank <= 4`). Phase 2 invokes native fallback only if Phase 1 misses.
+- Live warm latency dropped from ~1,550–2,311 ms to **319–374 ms** (`775 ms` cold TLS first call), preserving all gibberish/NDJSON/Musixmatch/Genius/CJK guards.
+
+### Frontend 3-stage loading, UX fixes & hot-path speedups (`web/index.html`, `web/style.css`, `web/shell.js`, `tests/*.test.mjs`)
+- **Strict 3-stage track media loading (`orchestrateTrackMediaLoad`):** Stage 1 renders instant low-res cover + pre-fetches `loadSheetLyrics` on track change; Stage 2 runs `fetchTrackArtwork` after Stage 1 settles or a 600 ms `Promise.race` cap; Stage 3 runs `resolveAnimatedCover` strictly in `.finally()` of `fetchTrackArtwork`.
+- **Transparent scrollbars:** Removed `scrollbar-width: thin` / `scrollbar-color` from scrollable surfaces and set `background: transparent` on `::-webkit-scrollbar`, track, track-piece, and corner.
+- **Fullscreen queue-first close & cover-fullscreen toggle:** `#sheet-close` and Escape close `sheetQueueOpen` before closing `#now-playing-sheet`. Added `sheetCoverFullscreen` + `setSheetCoverFullscreen` on `#sheet-tab-lyrics` toggling `.cover-fullscreen` and `aria-pressed`.
+- **Smooth Settings hover:** GPU-promoted `.settings-window::before` (`translateZ(0); will-change: transform`), isolated `.settings-nav` & `.settings-panes` (`translateZ(0); contain: layout style paint`), promoted sticky headings, and replaced spring scale/shadow hover churn inside `.settings-window` with `110ms ease` background/color transitions.
+
+### Verification, benchmarks, staging & cleanup
+- **Automated checks:** Node **80/80** pass; Python release provisioning **4/4** pass; Cargo workspace **146/146** pass (`15` audio-spike unit + `4` audio-spike native + `17` kyuutube-core + `7` kyuutube-desktop-spike + `103` kyuutube-youtube-account); `cargo clippy --locked --workspace --all-targets -- -D warnings` **0 warnings**.
+- **Benchmarks:** Frontend `extract_accent_2000_32x32_ms` **23.24 ms** best / **55.18 ms** median (vs 172.25 ms, **3.1x–7.4x**), `queue_reorder_render_500` **0.390–0.590 ms** median (**12.3x–18.7x**), `lyrics_render_120x100` **0.278–0.324 ms**, `lyric_highlight_sweep_120x30` **0.350–0.448 ms**. Core: queue **0.56 ms**, history **0.26 ms**, playlist **0.16 ms**, audio FX **3.20 ms**. Steady-state idle: **384.76 MiB** RSS / **255.74 MiB** Private / **0.00%** CPU avg/max (10/10 samples, 7 procs).
+- **Release build & staging:** `cargo build --release --locked --workspace` succeeded in 13m 53s (`kyuutube-desktop-spike.exe` 7,955,968 B, `kyuutube-audio-spike.exe` 1,516,032 B). Staged all 4 files + verified `SHA256SUMS.txt` into `F:\kYuutube\builds\`. **Installer (`releases/`) was NOT compiled** per user instruction.
+- **Smoke test:** `builds\kyuutube-desktop-spike.exe` reached `MainWindowHandle=917852` with window title **`Kokis Player`** in `1,066.3 ms`, `CloseMainWindow=True`, `ExitCode=0`, `0` lingering processes.
+- **Cleanup:** Removed `.freebuff`, `tests/__pycache__`, `target/debug`, `target/tmp`, intermediate `target/release/{deps,build,incremental,.fingerprint,examples}`, and `.rlib`/`.d`/lock artifacts — freeing **5.614 GiB** (`6,027,554,018` B; repo reduced from `5.916 GiB` to `309.71 MiB`), retaining only the 4 runnable files in `target/release/`.
+
+## 14. WebView2 GPU acceleration, compositor hover/scroll fixes & reflow removal (2026-12-25)
+
+**Change note:**
+- **Windows WebView2 GPU acceleration (`src-tauri/src/main.rs`):** Added `merge_webview2_gpu_args` and `configure_windows_webview2_gpu_acceleration` (called before `tauri::Builder::default()`, skipped when `KYUUTUBE_SOFTWARE_RENDER` is set) to append `--enable-gpu-rasterization`, `--enable-zero-copy`, `--ignore-gpu-blocklist`, `--enable-smooth-scrolling`, and `--enable-features=CanvasOopRasterization` without duplicating existing flags. Confirmed `--enable-gpu-rasterization` on live `msedgewebview2.exe` child processes during smoke test.
+- **Compositor & blur optimizations (`web/style.css`):**
+  - Removed dynamic `:hover` `backdrop-filter: blur(...)` and spring `transform: scale(...)` churn from `.track-list li` / `#music-results li` / `.track-row` (now `backdrop-filter: none`, `contain: layout style paint`, `110ms ease` background/border transitions only).
+  - Disabled redundant nested `backdrop-filter` on child outlined/chip/segmented/select buttons inside already-blurred `.settings-window .settings-pane`, `.history-window .history-window-scroll`, `#view-queue`, and `#sheet-queue-panel`.
+  - Downscaled full-viewport blur layers (`.app-bg-art img`, `.sheet-backdrop img`, and framed `.sheet-backdrop img`) to 25% dimensions scaled up via `translate3d(-50%, -50%, 0) scale(4.6)` with proportionally scaled blur radii and `backface-visibility: hidden`.
+  - Promoted `#app-titlebar`, `.app-nav` (`translate3d`), `.quick-access-dock`, `.app-bg-art`, `body::before`, and `#music-player.now-playing-bar` to dedicated GPU layers, isolated `.md3-scrubber-wave-clip` (`contain: strict; transform: translateZ(0)`), and added `body.is-scrolling .app-main { pointer-events: none; }`.
+- **Scroll listener reflow removal (`web/shell.js`):** Removed `topBar.offsetParent === null` forced synchronous layout reflow inside `syncScroll` and added a debounced (`120 ms`) `is-scrolling` body class toggle in the passive scroll listener.
+- **Tests & verification:** Updated `.app-nav` regex for `translate3d` and added tests in `tests/md3-contrast.test.mjs` and `src-tauri/src/main.rs`. Node **81/81** pass, Python **4/4** pass, Cargo workspace **147/147** pass, Clippy `-D warnings` **0** warnings. Release build staged in `F:\kYuutube\builds\` with verified `SHA256SUMS.txt` (**installer not compiled**). Smoke test: `Title='Kokis Player'`, `HasGpuFlag=True`, `ExitCode=0`, `0` lingering processes.
+
+## 15. HTTP 403 root-cause dossier & major Fullscreen / Settings UI lag fixes (2026-12-25)
+
+**Change note:**
+- **HTTP 403 documentation (`reports.md`, `report.md`):** Documented all known/suspected causes for the unresolved YouTube HTTP 403 mid-track cutoff (missing JS `n`-param challenge solver, missing PO tokens/BotGuard, `VISIONOS`-guest-before-auth ordering and cross-client format drift, SABR/UMP migration, `ChunkedRangeReader` request fingerprint, and prefetch interaction), chronological fixes tried, exact file-by-file line/symbol map, and permanent-fix requirements in `reports.md` (cross-referenced from `report.md`).
+- **UI compositor & blur fixes (`web/style.css`):**
+  - Removed inherited `backdrop-filter` from `#now-playing-sheet.immersive-sheet`, `.settings-window`, `.history-window`, and `dialog::backdrop` (previously forced invisible full-viewport blur behind the opaque fullscreen player and double-stacked blurs behind Settings/History).
+  - Hid covered main-app layers (`body.sheet-open::before`, `#app-bg-art`, `#music-player`, `.app-nav`, `.quick-access-dock`) while fullscreen sheet is open, and paused hidden/scrolling `.md3-scrubber-wave-svg` animations under `body.sheet-open`, `body.modal-open`, and `body.is-scrolling`.
+  - Downscaled `.sheet-art-blur img` to `25% x 25%` + `blur(7px)` + `translate3d(-50%, -50%, 0) scale(4.32)` (1/16th pixel area, identical 28px visual blur).
+  - Removed `filter` transition and inactive `text-shadow` from `.lyrics-list li` (keeping glow only on `.active-line`), promoted `.lyrics-list` to a GPU layer (`contain: layout style paint`), and reduced `#sheet-queue-panel::before` blur kernel to `var(--md-blur-radius)`.
+  - Isolated glass blur onto `::before` pseudo-elements for `#music-player.now-playing-bar` and `#app-titlebar` with matching `data-blur="off"`, `data-contrast="high"`, `prefers-reduced-transparency`, and `prefers-contrast` resets.
+  - Switched `.md3-scrubber` track/wave clipping to `clip-path` + `translate3d` (no layout-width churn), removed `position: sticky` on `.settings-window .settings-pane > .surface-card > h3`, eliminated nested `backdrop-filter` inside modals/cards/queues, added `contain: layout style paint` to `.media-card`, and added `.is-scrolling-pane > * { pointer-events: none; }`.
+- **JS hot-path & GPU flags (`web/shell.js`, `web/music.js`, `src-tauri/src/main.rs`):**
+  - Added `syncModalOpenState()` (`body.modal-open` toggle + animated cover pause when Settings/History are open, wired on open/close and dialog `close` event).
+  - Dirty-checked `syncSheetPlayback` (fast-pathing closed-sheet ticks while preserving `--scrubber-pct` sync) and `music.js` `refresh`/`syncPlayerScrubber` (pausing hidden main-bar scrubber while `body.sheet-open`).
+  - Switched `smoothScrollLyricsTo` to native compositor `list.scrollTo({ top: dest, behavior: 'smooth' })` when available, and added `bindScrollHoverGuard` on `.settings-panes`, `.history-window-scroll`, `#lyrics-synced`, `#sheet-queue-list`, and `#queue-list`.
+  - Removed `--enable-zero-copy` from `merge_webview2_gpu_args` for Windows D3D11 AMD Vega 8 driver compatibility while retaining `--enable-gpu-rasterization`, `--ignore-gpu-blocklist`, `--enable-smooth-scrolling`, and `--enable-features=CanvasOopRasterization`.
+- **Tests & verification:** Node **82/82** pass, Python **4/4** pass, Cargo workspace **147/147** pass, Clippy `-D warnings` **0** warnings. Release build staged in `F:\kYuutube\builds\` with verified `SHA256SUMS.txt` (**installer not compiled**).
+- **Benchmarks & smoke test:** Frontend: `extract_accent_2000_32x32_ms` **25.93 ms**, `queue_reorder_render_500` **0.508 ms** median (`0.389 ms` best), `lyrics_render_120x100` **0.54 ms** median (`0.201 ms` best), `lyric_highlight_sweep_120x30` **0.329 ms** median (`0.315 ms` best). Windows 18.5s idle: **384.89 MiB** RSS / **249.08 MiB** Private / **0.00%** avg & max CPU (15/15 samples). Core: `audio_fx` **3.66–4.48 ms**, `queue` **0.58–0.65 ms**, `history` **0.28–0.45 ms**, `playlist` **0.18–0.32 ms**. Smoke test: `Title='Kokis Player'`, `HasGpuFlag=True`, `HasZeroCopyFlag=False`, `CloseMainWindow=True`, `ExitCode=0`, `Lingering=0`.
+
+## 16. GitHub publishing prep: end-user README, .gitignore for build outputs (2026-12-25)
+
+**Change note:**
+- Rewrote `README.md` (313 lines) for end users first, developers second: getting-started (installer + portable build), feature tour (playback, queue, lyrics incl. focus mode, library/local playlists, downloads, audio FX, backup, appearance, animated covers), keyboard-shortcut table verified against `web/shell.js` `handleKeydown`, a plain-language "how it works" diagram plus a component table (`src-tauri/`, `web/`, `crates/youtube-account|audio-spike|kyuutube-core`), privacy/security summary, honest known-limitations section (incl. the HTTP 403 stream issue pointing at `reports.md`), from-source build + packaging instructions, project layout, test commands, troubleshooting table, and disclaimer. Removed stale claims from the old README (97 checks, old binary sizes, "unfinished playback" wording) in favour of the v0.0.1 status in `src-tauri/tauri.conf.json` and note 15's verified 82 Node / 4 Python / 147 Rust results.
+- `.gitignore`: added `/builds/` and `/releases/` so the ~175 MB of staged binaries and the installer are never committed (they ship as GitHub Release assets instead; verified with `git check-ignore`).
+- **Tests:** `node --test tests/*.test.mjs` **82/82 pass**; confirmed every path linked from the README exists on disk (`web/kokis-icon.png`, `reports.md`, `PERFORMANCE.md`, `TEST_REPORT.md`, `docs/BUGFIX_NOTES.md`, `tools/build_installer.ps1`, `tools/bench_frontend.mjs`, `tools/run_windows_perf.ps1`, `.github/workflows/`). No Rust/web code changed, so no rebuild or installer run was needed; `builds/` and `releases/` contents are untouched.
+- **Not done (needs your decision):** no `LICENSE` file exists — add one (e.g. MIT) before publishing if you want others to reuse the code; the working tree has many uncommitted changes from earlier rounds, so review `git status` before the first push.
+
+## 17. README "To be fixed" rename, HTTP 403 marked fixed, agent-artifact/junk cleanup (2026-12-25)
+
+**Change note:**
+- `README.md`: renamed "Known limitations" → "To be fixed" everywhere (status callout, table of contents, Automatic recovery bullet, troubleshooting row, section heading + anchor `#to-be-fixed`). Replaced the HTTP 403 bullet with "HTTP 403 playback errors — fixed" (stream links refresh transparently mid-playback instead of cutting off), per user confirmation that the 403 fix landed. Removed the `reports.md` link from the README and the 403 row in Troubleshooting now points at the fixed status.
+- **Cleanup — removed coding-agent artifacts & junk:** `report.md` and `reports.md` (agent-written status/403 dossier at repo root, untracked, now obsolete since 403 is fixed), `tests/__pycache__/` (Python bytecode), `src-tauri/gen/` (generated Tauri schemas, gitignored), `crates/youtube-account/tests/` (empty directory), and `.dockerignore` (stale: pointed at deleted `tools/Dockerfile.spike`).
+- **Deliberately kept:** `tools/fixtures/tone.wav` — used by `crates/audio-spike/tests/native.rs`, `tools/package_spike.py`, and regenerable via `tools/make_sample.py`; `target/release/` (exactly the 4 runnable files, 126.7 MiB), `builds/`, and `releases/` (the staged distributables); `reports/windows-perf*.json` (current perf evidence referenced by `PERFORMANCE.md`).
+- **Verification:** `node --test tests/*.test.mjs` **82/82 pass**; `python -m unittest discover -s tests -p test_release_provisioning.py` **4/4 pass** (results show as PowerShell `NativeCommandError` noise on a passing run; regenerated `__pycache__` removed again). `git status --ignored` now shows only `builds/`, `releases/`, `target/`, `tools/fixtures/`. Repo: 308.9 MiB / 83 files (excluding `.git`). No Rust/web code changed, so no rebuild was needed.

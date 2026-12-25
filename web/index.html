@@ -1,41 +1,1032 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark" data-contrast="standard" data-palette="violet" data-roundness="balanced" data-scrubber="squiggly">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>kYuutube</title><link rel="stylesheet" href="style.css"><script src="native-account.js" defer></script><script src="music.js" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Kokis Player</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="ui-common.js" defer></script>
+  <script src="native-account.js" defer></script>
+  <script src="music.js" defer></script>
+  <script src="shell.js" defer></script>
 </head>
-<body class="welcome-page">
-<main class="welcome" id="main">
-<header class="brand"><span class="brand-mark" aria-hidden="true">kY</span><span>kYuutube</span></header>
-<section class="welcome-content" aria-labelledby="welcome-heading">
-<h1 id="welcome-heading">Your music.<br>Your space.</h1>
-<p id="account-intro">Sign in with Google to connect your account.</p>
-<div class="account-actions">
-<button id="google-sign-in" disabled>Sign in with Google</button>
-<button id="finish-sign-in" hidden>Finish sign-in</button><button id="cancel-sign-in" class="outlined" hidden>Cancel</button>
-<button id="disconnect-google" class="outlined" hidden>Sign out</button>
-</div>
-<p id="account-state" role="status" aria-live="polite"></p>
-<button id="retry-account" class="text-button" hidden>Try again</button>
-<p class="preview-note">Preview · Music playback is still in development.</p>
-</section>
-<section id="music-browser" hidden aria-labelledby="music-heading">
-<h2 id="music-heading">Find your next song.</h2>
-<form id="music-search"><label class="visually-hidden" for="music-query">Search music</label><input id="music-query" type="search" maxlength="200" placeholder="Search music" required autocomplete="off"><button id="search-music" type="submit">Search</button></form>
-<p id="music-status" role="status" aria-live="polite"></p><ul id="music-results" aria-label="Search results"></ul>
-</section>
-<section id="music-player" class="player" hidden aria-labelledby="playing-title">
-<div><h2 id="playing-title"></h2><p id="playing-artist"></p></div>
-<div class="controls"><button id="play-pause">Pause</button><button id="stop-music" class="outlined">Stop</button></div>
-<label for="track-seek">Position <output id="track-time">0:00</output></label><input id="track-seek" type="range" min="0" max="1" step="0.1" value="0">
-<label for="track-volume">Volume</label><input id="track-volume" type="range" min="0" max="100" value="70">
-</section>
-<footer><button id="about-open" class="text-button">About kYuutube</button></footer>
-</main>
-<dialog id="about-dialog" aria-labelledby="about-heading">
-<h2 id="about-heading">kYuutube</h2>
-<p>An independent YouTube Music client in development.</p>
-<p>Not affiliated with Google or YouTube.</p>
-<div class="account-actions"><a href="diagnostics.html">Audio diagnostics</a><button id="about-close">Close</button></div>
-</dialog>
-</body></html>
+<body class="app-shell">
+  <div id="app-bg-art" class="app-bg-art" aria-hidden="true"></div>
+  <a href="#main" class="skip-link">Skip to main content</a>
+  <header id="app-titlebar" class="app-titlebar" data-tauri-drag-region>
+    <div class="titlebar-left" data-tauri-drag-region>
+      <span class="titlebar-brand" data-tauri-drag-region aria-label="Kokis Player" title="Kokis Player"><img src="kokis-icon.png" class="app-brand-icon" alt="Kokis Player"></span>
+    </div>
+    <div class="titlebar-controls" role="group" aria-label="Window controls" data-tauri-drag-region="false">
+      <button id="win-minimize" class="titlebar-btn" type="button" aria-label="Minimize window">
+        <svg class="titlebar-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8"/></svg>
+      </button>
+      <button id="win-maximize" class="titlebar-btn" type="button" aria-label="Maximize window" aria-pressed="false">
+        <svg id="win-icon-max" class="titlebar-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2h8v8H2z"/></svg>
+        <svg id="win-icon-restore" class="titlebar-icon" viewBox="0 0 12 12" aria-hidden="true" hidden><path d="M4 2h6v6M2 4h6v6H2z"/></svg>
+      </button>
+      <button id="win-close" class="titlebar-btn titlebar-btn-close" type="button" aria-label="Close window">
+        <svg class="titlebar-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <nav class="app-nav" aria-label="Primary navigation">
+    <div class="nav-items">
+      <button id="nav-home" class="nav-btn" type="button" data-view="home" aria-current="page" aria-label="Home" title="Home">
+        <span class="nav-indicator" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></span>
+        <span class="nav-label visually-hidden">Home</span>
+      </button>
+      <button id="nav-library" class="nav-btn" type="button" data-view="library" aria-label="Library" title="Library">
+        <span class="nav-indicator" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5a1 1 0 0 1 1-1h4v16H5a1 1 0 0 1-1-1zm7 1V4h4v16zm7 0V6l3 1v13z"/></svg></span>
+        <span class="nav-label visually-hidden">Library</span>
+      </button>
+      <button id="nav-downloads" class="nav-btn" type="button" data-view="downloads" aria-label="Offline downloads" title="Offline downloads">
+        <span class="nav-indicator" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg></span>
+        <span class="nav-label visually-hidden">Offline</span>
+      </button>
+    </div>
+    <div class="nav-footer-icons">
+      <button id="nav-history" class="nav-btn nav-btn-sm" type="button" data-view="history" aria-label="History &amp; stats" title="History &amp; stats" aria-haspopup="dialog">
+        <span class="nav-indicator" aria-hidden="true"><svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"/></svg></span>
+        <span class="nav-label visually-hidden">History</span>
+      </button>
+      <button id="nav-settings" class="nav-btn nav-btn-sm" type="button" data-view="settings" aria-label="Settings &amp; Audio FX" title="Settings &amp; Audio FX">
+        <span class="nav-indicator" aria-hidden="true"><svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+        <span class="nav-label visually-hidden">Settings</span>
+      </button>
+    </div>
+  </nav>
+
+  <aside id="quick-access-dock" class="quick-access-dock" hidden aria-label="Quick access pinned playlists">
+    <div id="quick-access-list" class="quick-access-list"></div>
+  </aside>
+
+  <div class="app-workspace">
+    <header class="top-bar">
+      <div class="top-bar-left">
+        <span class="brand-title"><img src="kokis-icon.png" class="app-brand-icon app-brand-icon--sm" alt="" aria-hidden="true"><span>Kokis Player</span></span>
+        <span id="view-subtitle" class="muted">Home</span>
+      </div>
+      <div class="top-bar-right">
+        <span id="player-sleep-badge" class="status-pill sleep-badge" hidden></span>
+        <button id="account-pill" class="status-pill" type="button" data-view="home">Account</button>
+        <button id="about-open" class="text-button" type="button">About</button>
+      </div>
+    </header>
+
+    <main class="app-main" id="main">
+      <!-- ==================== VIEW: HOME ==================== -->
+      <section id="view-home" data-panel="home" aria-labelledby="welcome-heading">
+        <section id="music-browser" class="home-search-bar" hidden aria-label="Search music">
+          <form id="music-search" class="search-pill-form">
+            <button id="search-music" class="search-icon-btn" type="submit" aria-label="Search" title="Search">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
+            </button>
+            <label class="visually-hidden" for="music-query">Search music</label>
+            <input id="music-query" type="search" maxlength="200" placeholder="Search" required autocomplete="off">
+            <button id="search-clear" class="search-icon-btn" type="button" hidden aria-label="Clear search" title="Clear">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6l-12 12"/></svg>
+            </button>
+          </form>
+          <div id="recent-searches" class="recent-searches" aria-label="Recent searches" hidden>
+            <span class="recent-searches-label">Recent</span>
+            <div id="recent-search-list" class="recent-search-list"></div>
+          </div>
+          <p id="music-status" class="visually-hidden" role="status" aria-live="polite"></p>
+          <ul id="music-results" aria-label="Search results"></ul>
+        </section>
+
+        <div id="session-retry-banner" class="session-retry-banner" role="status" aria-live="polite" hidden>
+          <div class="session-retry-copy">
+            <strong>Saved session paused</strong>
+            <p id="session-retry-msg" class="muted">Couldn’t reach YouTube Music right now. Your sign-in is still saved.</p>
+          </div>
+          <div class="chip-row">
+            <button id="session-retry-btn" type="button">Retry connection</button>
+          </div>
+        </div>
+
+        <section id="welcome-section" class="welcome-content" aria-labelledby="welcome-heading">
+          <div>
+            <h1 id="welcome-heading">Your music.<br>Your space.</h1>
+            <p id="account-intro">Sign in with Google to connect your account.</p>
+            <p id="account-state" role="status" aria-live="polite"></p>
+          </div>
+          <div class="account-actions">
+            <button id="google-sign-in" type="button" disabled>Sign in with Google</button>
+            <button id="continue-guest" class="outlined" type="button">Continue without signing in</button>
+            <button id="finish-sign-in" type="button" hidden>Finish sign-in</button>
+            <button id="cancel-sign-in" class="outlined" type="button" hidden>Cancel</button>
+            <button id="disconnect-google" class="outlined" type="button" hidden>Sign out</button>
+            <button id="retry-account" class="text-button" type="button" hidden>Try again</button>
+          </div>
+          <p class="preview-note">Local playlists, offline downloads, and theme settings are available anytime.</p>
+        </section>
+
+        <div id="home-signed-in" hidden>
+          <section id="home-playlists" class="feed-section" aria-labelledby="home-playlists-heading">
+            <div class="view-header">
+              <h3 id="home-playlists-heading">Your Playlists</h3>
+            </div>
+            <div id="home-playlists-grid" class="media-grid"></div>
+          </section>
+
+          <div class="view-header">
+            <div class="segmented-row" role="tablist" aria-label="Home feed">
+              <button id="home-tab-picks" class="seg-btn" type="button" role="tab" aria-selected="true" data-home-tab="home">Quick picks</button>
+              <button id="home-tab-explore" class="seg-btn" type="button" role="tab" aria-selected="false" data-home-tab="explore">Explore &amp; charts</button>
+            </div>
+            <button id="home-refresh" class="outlined" type="button">Refresh feed</button>
+          </div>
+          <p id="home-status" class="muted" role="status" aria-live="polite"></p>
+          <div id="home-sections"></div>
+        </div>
+
+        <section id="detail-view" hidden aria-labelledby="detail-title">
+          <div class="detail-topbar">
+            <button id="detail-back" class="md3-back-icon-btn tonal" type="button" aria-label="Back to Home" title="Back">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m0 0l6 6m-6-6l6-6"/></svg>
+            </button>
+          </div>
+          <div class="detail-hero">
+            <div id="detail-art" class="detail-art" aria-hidden="true"></div>
+            <div class="detail-info-pill">
+              <div class="detail-meta">
+                <h2 id="detail-title"></h2>
+                <p id="detail-subtitle" class="muted"></p>
+                <p id="detail-description" class="muted"></p>
+              </div>
+              <div class="detail-actions">
+                <button id="detail-play-all" type="button">Play all</button>
+                <button id="detail-shuffle-play" class="tonal" type="button">Shuffle play</button>
+                <button id="detail-queue-all" class="outlined" type="button">Add all to queue</button>
+                <button id="detail-pin-quick-access" class="icon-only-btn detail-pin-btn" type="button" aria-pressed="false" aria-label="Pin to quick access" title="Pin to quick access">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+          <p id="detail-status" class="muted" role="status" aria-live="polite"></p>
+          <h3>Tracks</h3>
+          <ul id="detail-tracks" class="track-list" aria-label="Tracks"></ul>
+          <div id="detail-albums-wrap" hidden>
+            <h3>Albums</h3>
+            <div id="detail-albums" class="media-grid"></div>
+          </div>
+        </section>
+      </section>
+
+      <!-- ==================== VIEW: LIBRARY ==================== -->
+      <section id="view-library" data-panel="library" hidden aria-labelledby="library-heading">
+        <div class="view-header">
+          <h2 id="library-heading">Library</h2>
+          <button id="library-refresh" class="outlined" type="button">Refresh</button>
+        </div>
+        <div id="library-tabs" class="tab-row" role="tablist" aria-label="Library sections">
+          <button class="chip" type="button" role="tab" data-lib-tab="local" aria-selected="true">Local playlists</button>
+          <button class="chip" type="button" role="tab" data-lib-tab="likes" aria-selected="false">Liked songs</button>
+          <button class="chip" type="button" role="tab" data-lib-tab="playlists" aria-selected="false">YouTube playlists</button>
+          <button class="chip" type="button" role="tab" data-lib-tab="uploads" aria-selected="false">Uploads</button>
+          <button class="chip" type="button" role="tab" data-lib-tab="podcasts" aria-selected="false">Podcasts</button>
+        </div>
+        <p id="library-status" class="muted" role="status" aria-live="polite"></p>
+
+        <div id="library-local-pane">
+          <div class="surface-card">
+            <h3>Create local playlist</h3>
+            <form id="playlist-create-form" class="inline-form">
+              <label class="visually-hidden" for="playlist-new-name">New playlist name</label>
+              <input id="playlist-new-name" type="text" maxlength="100" placeholder="Playlist name" required autocomplete="off">
+              <button id="playlist-create-btn" type="submit">Create playlist</button>
+            </form>
+          </div>
+          <div class="split-grid">
+            <div class="surface-card">
+              <h3>Your playlists</h3>
+              <ul id="local-playlists-list" class="track-list" aria-label="Local playlists"></ul>
+            </div>
+            <div class="surface-card">
+              <div class="view-header">
+                <h3 id="selected-playlist-name">Select a playlist</h3>
+                <button id="selected-playlist-play" class="tonal" type="button" hidden>Play playlist</button>
+              </div>
+              <form id="playlist-rename-form" class="inline-form" hidden>
+                <label class="visually-hidden" for="playlist-rename-input">Rename playlist</label>
+                <input id="playlist-rename-input" type="text" maxlength="100" placeholder="Rename playlist" required autocomplete="off">
+                <button type="submit" class="outlined">Rename</button>
+              </form>
+              <ul id="selected-playlist-tracks" class="track-list" aria-label="Playlist tracks"></ul>
+            </div>
+          </div>
+        </div>
+
+        <div id="library-remote-pane" hidden>
+          <div id="library-remote-guest-prompt" class="surface-card" hidden>
+            <h3>YouTube Music Library</h3>
+            <p class="muted">Sign in with Google to view your YouTube Music library.</p>
+            <button id="library-remote-signin" type="button">Sign in with Google</button>
+          </div>
+          <div id="library-remote-actions" class="chip-row" hidden>
+            <button id="library-remote-play-all" type="button">Play all</button>
+            <button id="library-remote-queue-all" class="tonal" type="button">Add all to queue</button>
+          </div>
+          <ul id="library-remote-tracks" class="track-list" aria-label="Library tracks"></ul>
+          <div id="library-remote-collections" class="media-grid"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: DOWNLOADS ==================== -->
+      <section id="view-downloads" data-panel="downloads" hidden aria-labelledby="downloads-heading">
+        <div class="view-header">
+          <h2 id="downloads-heading">Offline downloads</h2>
+          <button id="downloads-refresh" class="outlined" type="button">Refresh</button>
+        </div>
+        <div id="mpv-runtime-notice" class="notice-banner" hidden role="alert">
+          <strong id="mpv-runtime-title">Native audio runtime unavailable</strong>
+          <p id="mpv-runtime-detail"></p>
+        </div>
+        <div class="surface-card">
+          <h3>Storage quota</h3>
+          <p id="downloads-quota-text" class="muted">0 MB of 512 MB used</p>
+          <progress id="downloads-progress" value="0" max="512" aria-label="Offline download storage usage"></progress>
+          <form id="downloads-quota-form" class="inline-form">
+            <label for="downloads-quota-input">Quota limit (MB)</label>
+            <input id="downloads-quota-range" type="range" min="64" max="8192" step="64" value="512" aria-label="Storage quota slider">
+            <input id="downloads-quota-input" type="number" min="64" max="8192" step="64" value="512">
+            <button type="submit" class="tonal">Save quota</button>
+            <button id="downloads-clear-all" class="danger" type="button">Clear all downloads</button>
+          </form>
+        </div>
+        <p id="downloads-status-msg" class="muted" role="status" aria-live="polite"></p>
+        <ul id="downloads-list" class="track-list" aria-label="Downloaded tracks"></ul>
+      </section>
+
+      <!-- ==================== HISTORY WINDOW (IN-APP DIALOG) ==================== -->
+      <dialog id="history-window" class="history-window" aria-labelledby="history-heading">
+        <div class="history-window-shell">
+          <header class="history-window-header">
+            <div class="history-window-title-row">
+              <h2 id="history-heading">History &amp; listening stats</h2>
+              <button id="history-close" class="history-close-btn" type="button" aria-label="Close history" title="Close">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6l-12 12"/></svg>
+              </button>
+            </div>
+            <p id="history-status" class="muted" role="status" aria-live="polite"></p>
+          </header>
+          <div class="history-window-body">
+            <div class="history-window-scroll">
+              <div class="chip-row">
+                <button id="history-refresh" class="outlined" type="button">Refresh</button>
+                <button id="history-clear" class="danger" type="button">Clear history</button>
+              </div>
+              <div class="stats-grid">
+                <div class="stat-tile">
+                  <p id="stat-total-plays" class="stat-value">0</p>
+                  <p class="stat-label">Total plays</p>
+                </div>
+                <div class="stat-tile">
+                  <p id="stat-total-time" class="stat-value">0m</p>
+                  <p class="stat-label">Listening time</p>
+                </div>
+                <div class="stat-tile">
+                  <p id="stat-top-tracks-count" class="stat-value">0</p>
+                  <p class="stat-label">Top tracks</p>
+                </div>
+                <div class="stat-tile">
+                  <p id="stat-top-artists-count" class="stat-value">0</p>
+                  <p class="stat-label">Top artists</p>
+                </div>
+              </div>
+              <div class="split-grid">
+                <div class="surface-card">
+                  <h3>Top tracks</h3>
+                  <ul id="history-top-tracks" class="track-list" aria-label="Top tracks"></ul>
+                </div>
+                <div class="surface-card">
+                  <h3>Top artists</h3>
+                  <ul id="history-top-artists" class="track-list" aria-label="Top artists"></ul>
+                </div>
+              </div>
+              <div class="surface-card">
+                <h3>Recently played</h3>
+                <ul id="history-recent" class="track-list" aria-label="Recent history"></ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </dialog>
+
+      <!-- ==================== SETTINGS WINDOW (IN-APP DIALOG) ==================== -->
+      <dialog id="settings-window" class="settings-window" aria-labelledby="settings-heading">
+        <div class="settings-window-shell">
+          <header class="settings-window-header">
+            <div class="settings-window-title-row">
+              <h2 id="settings-heading">Settings &amp; Audio FX</h2>
+              <button id="settings-close" class="settings-close-btn" type="button" aria-label="Close settings" title="Close">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6l-12 12"/></svg>
+              </button>
+            </div>
+            <p id="settings-status" class="muted" role="status" aria-live="polite"></p>
+          </header>
+          <div class="settings-window-body">
+            <nav class="settings-nav" aria-label="Settings categories">
+              <button id="settings-tab-account" class="settings-nav-item" type="button" data-settings-tab="account" aria-current="true">Account</button>
+              <button id="settings-tab-appearance" class="settings-nav-item" type="button" data-settings-tab="appearance" aria-current="false">Appearance</button>
+              <button id="settings-tab-layout" class="settings-nav-item" type="button" data-settings-tab="layout" aria-current="false">Layout</button>
+              <button id="settings-tab-playback" class="settings-nav-item" type="button" data-settings-tab="playback" aria-current="false">Playback</button>
+              <button id="settings-tab-lyrics" class="settings-nav-item" type="button" data-settings-tab="lyrics" aria-current="false">Lyrics</button>
+              <button id="settings-tab-audiofx" class="settings-nav-item" type="button" data-settings-tab="audiofx" aria-current="false">Audio FX</button>
+              <button id="settings-tab-data" class="settings-nav-item" type="button" data-settings-tab="data" aria-current="false">Data &amp; reset</button>
+            </nav>
+            <div class="settings-panes">
+          <section id="settings-pane-account" class="settings-pane" data-settings-pane="account" aria-label="Account">
+            <div class="settings-pane-actions">
+              <button id="settings-about-open" class="outlined" type="button">About Kokis Player</button>
+              <a href="diagnostics.html" class="md3-btn-link outlined">Audio diagnostics</a>
+            </div>
+          <section id="settings-account-card" class="surface-card account-settings-card" aria-labelledby="account-settings-heading">
+            <div class="account-settings-header">
+              <div>
+                <h3 id="account-settings-heading">Account</h3>
+                <p id="settings-account-status" class="muted">Not signed in.</p>
+              </div>
+              <span id="settings-account-badge" class="status-pill">Signed out</span>
+            </div>
+            <div class="chip-row">
+              <button id="settings-sign-in" type="button">Sign in with Google</button>
+              <button id="settings-sign-out" class="outlined" type="button" hidden>Sign out</button>
+            </div>
+          </section>
+          </section>
+
+          <section id="settings-pane-appearance" class="settings-pane" data-settings-pane="appearance" aria-label="Appearance" hidden>
+          <section class="surface-card" aria-labelledby="appearance-heading">
+            <h3 id="appearance-heading">Appearance</h3>
+            <p class="muted">Theme mode</p>
+            <div id="theme-mode-group" class="segmented-row" role="group" aria-label="Theme mode">
+              <button class="seg-btn" type="button" data-theme-choice="dark" aria-pressed="true">Dark</button>
+              <button class="seg-btn" type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+              <button class="seg-btn" type="button" data-theme-choice="black" aria-pressed="false">Black (AMOLED)</button>
+            </div>
+            <p class="muted">Contrast level</p>
+            <div id="contrast-group" class="segmented-row" role="group" aria-label="Contrast level">
+              <button class="seg-btn" type="button" data-contrast-choice="standard" aria-pressed="true">Standard</button>
+              <button class="seg-btn" type="button" data-contrast-choice="medium" aria-pressed="false">Medium</button>
+              <button class="seg-btn" type="button" data-contrast-choice="high" aria-pressed="false">High (AAA)</button>
+            </div>
+            <div class="color-accent-unified" aria-label="Color and accent customization">
+              <div class="color-accent-header">
+                <p class="muted">Color &amp; accent</p>
+                <label class="toggle-label toggle-label-compact" for="accent-hue-toggle">
+                  <span>Custom hue</span>
+                  <input id="accent-hue-toggle" type="checkbox">
+                </label>
+              </div>
+              <div class="setting-row dynamic-colors-row">
+                <label class="toggle-label" for="dynamic-colors-toggle">
+                  <span>Dynamic colors from cover art</span>
+                  <input id="dynamic-colors-toggle" type="checkbox">
+                </label>
+              </div>
+              <div class="setting-row animated-covers-row">
+                <label class="toggle-label" for="setting-animated-covers">
+                  <span>Animated Apple Music covers</span>
+                  <input id="setting-animated-covers" type="checkbox" checked>
+                </label>
+              </div>
+              <div id="palette-group" class="palette-swatch-grid" role="group" aria-label="Color palette">
+                <button class="palette-card" type="button" data-palette-choice="violet" aria-pressed="true">
+                  <span class="palette-swatch palette-swatch--violet" aria-hidden="true"><span class="swatch-primary"></span><span class="swatch-container"></span><span class="swatch-surface"></span></span>
+                  <span class="palette-name">Violet</span>
+                </button>
+                <button class="palette-card" type="button" data-palette-choice="ocean" aria-pressed="false">
+                  <span class="palette-swatch palette-swatch--ocean" aria-hidden="true"><span class="swatch-primary"></span><span class="swatch-container"></span><span class="swatch-surface"></span></span>
+                  <span class="palette-name">Ocean</span>
+                </button>
+                <button class="palette-card" type="button" data-palette-choice="forest" aria-pressed="false">
+                  <span class="palette-swatch palette-swatch--forest" aria-hidden="true"><span class="swatch-primary"></span><span class="swatch-container"></span><span class="swatch-surface"></span></span>
+                  <span class="palette-name">Forest</span>
+                </button>
+                <button class="palette-card" type="button" data-palette-choice="amber" aria-pressed="false">
+                  <span class="palette-swatch palette-swatch--amber" aria-hidden="true"><span class="swatch-primary"></span><span class="swatch-container"></span><span class="swatch-surface"></span></span>
+                  <span class="palette-name">Amber</span>
+                </button>
+                <button class="palette-card" type="button" data-palette-choice="rose" aria-pressed="false">
+                  <span class="palette-swatch palette-swatch--rose" aria-hidden="true"><span class="swatch-primary"></span><span class="swatch-container"></span><span class="swatch-surface"></span></span>
+                  <span class="palette-name">Rose</span>
+                </button>
+              </div>
+              <div id="accent-hue-controls" class="accent-hue-controls">
+                <div class="setting-row accent-hue-slider-row">
+                  <label for="accent-hue-range">Accent hue <output id="accent-hue-out">265°</output></label>
+                  <input id="accent-hue-range" class="hue-slider" type="range" min="0" max="359" step="1" value="265">
+                </div>
+                <div id="accent-hue-chips" class="chip-row" role="group" aria-label="Quick accent hues">
+                  <button class="chip hue-chip" type="button" data-hue-preset="25"><span class="hue-dot hue-dot--coral" aria-hidden="true"></span>Coral</button>
+                  <button class="chip hue-chip" type="button" data-hue-preset="150"><span class="hue-dot hue-dot--mint" aria-hidden="true"></span>Mint</button>
+                  <button class="chip hue-chip" type="button" data-hue-preset="210"><span class="hue-dot hue-dot--azure" aria-hidden="true"></span>Azure</button>
+                  <button class="chip hue-chip" type="button" data-hue-preset="270"><span class="hue-dot hue-dot--iris" aria-hidden="true"></span>Iris</button>
+                  <button class="chip hue-chip" type="button" data-hue-preset="330"><span class="hue-dot hue-dot--magenta" aria-hidden="true"></span>Magenta</button>
+                </div>
+              </div>
+            </div>
+            <p class="muted">Audio scrubber style</p>
+            <div id="scrubber-style-group" class="scrubber-style-grid" role="group" aria-label="Audio scrubber style">
+              <button class="scrubber-option" type="button" data-scrubber-choice="squiggly" aria-pressed="true">
+                <svg class="scrubber-preview-svg" viewBox="0 0 120 20" aria-hidden="true">
+                  <path class="preview-active" d="M 4 10 Q 10 2 16 10 T 28 10 T 40 10 T 52 10 T 64 10"/>
+                  <rect class="preview-thumb" x="69" y="3" width="4" height="14" rx="2"/>
+                  <line class="preview-track" x1="78" y1="10" x2="116" y2="10"/>
+                </svg>
+                <span class="scrubber-option-label">Squiggly</span>
+              </button>
+              <button class="scrubber-option" type="button" data-scrubber-choice="gentle" aria-pressed="false">
+                <svg class="scrubber-preview-svg" viewBox="0 0 120 20" aria-hidden="true">
+                  <path class="preview-active" d="M 4 10 Q 10 6 16 10 T 28 10 T 40 10 T 52 10 T 64 10"/>
+                  <rect class="preview-thumb" x="69" y="3" width="4" height="14" rx="2"/>
+                  <line class="preview-track" x1="78" y1="10" x2="116" y2="10"/>
+                </svg>
+                <span class="scrubber-option-label">Gentle wave</span>
+              </button>
+              <button class="scrubber-option" type="button" data-scrubber-choice="straight" aria-pressed="false">
+                <svg class="scrubber-preview-svg" viewBox="0 0 120 20" aria-hidden="true">
+                  <line class="preview-active" x1="4" y1="10" x2="64" y2="10"/>
+                  <rect class="preview-thumb" x="69" y="3" width="4" height="14" rx="2"/>
+                  <line class="preview-track" x1="78" y1="10" x2="116" y2="10"/>
+                </svg>
+                <span class="scrubber-option-label">Straight</span>
+              </button>
+            </div>
+            <p class="muted">Background style</p>
+            <div id="bg-style-group" class="segmented-row" role="group" aria-label="Background style">
+              <button class="seg-btn" type="button" data-bg-style-choice="ambient" aria-pressed="true">Ambient</button>
+              <button class="seg-btn" type="button" data-bg-style-choice="album-art" aria-pressed="false">Album art</button>
+              <button class="seg-btn" type="button" data-bg-style-choice="minimal" aria-pressed="false">Minimal</button>
+            </div>
+            <p class="muted">Blur intensity</p>
+            <div id="blur-intensity-group" class="segmented-row" role="group" aria-label="Blur intensity">
+              <button class="seg-btn" type="button" data-blur-choice="off" aria-pressed="false">Off</button>
+              <button class="seg-btn" type="button" data-blur-choice="subtle" aria-pressed="false">Subtle</button>
+              <button class="seg-btn" type="button" data-blur-choice="balanced" aria-pressed="true">Balanced</button>
+              <button class="seg-btn" type="button" data-blur-choice="deep" aria-pressed="false">Deep</button>
+              <button class="seg-btn" type="button" data-blur-choice="custom" aria-pressed="false">Custom</button>
+            </div>
+            <div id="blur-custom-row" class="setting-row slider-setting-row" hidden>
+              <label for="setting-blur-custom">Custom blur <output id="blur-custom-out">14 px</output></label>
+              <input id="setting-blur-custom" type="range" min="0" max="80" step="1" value="14">
+            </div>
+            <div class="setting-row slider-setting-row">
+              <label for="setting-bg-brightness">Background brightness <output id="bg-brightness-out">100%</output></label>
+              <input id="setting-bg-brightness" type="range" min="20" max="150" step="1" value="100">
+            </div>
+            <p class="muted">Glass translucency</p>
+            <div id="glass-translucency-group" class="segmented-row" role="group" aria-label="Glass translucency">
+              <button class="seg-btn" type="button" data-glass-choice="subtle" aria-pressed="false">Subtle</button>
+              <button class="seg-btn" type="button" data-glass-choice="balanced" aria-pressed="true">Balanced</button>
+              <button class="seg-btn" type="button" data-glass-choice="solid" aria-pressed="false">Solid</button>
+            </div>
+          </section>
+
+          </section>
+          <section id="settings-pane-layout" class="settings-pane" data-settings-pane="layout" aria-label="Layout and interface" hidden>
+          <section class="surface-card" aria-labelledby="layout-interface-heading">
+            <h3 id="layout-interface-heading">Layout &amp; Interface</h3>
+            <p class="muted">Sidebar mode</p>
+            <div id="sidebar-mode-group" class="segmented-row" role="group" aria-label="Sidebar mode">
+              <button class="seg-btn" type="button" data-sidebar-choice="auto-hide" aria-pressed="true">Auto-hide</button>
+              <button class="seg-btn" type="button" data-sidebar-choice="pinned" aria-pressed="false">Pinned</button>
+            </div>
+            <p class="muted">Sidebar position</p>
+            <div id="sidebar-position-group" class="segmented-row" role="group" aria-label="Sidebar position">
+              <button class="seg-btn" type="button" data-sidebar-position-choice="left" aria-pressed="true">Left</button>
+              <button class="seg-btn" type="button" data-sidebar-position-choice="right" aria-pressed="false">Right</button>
+            </div>
+            <p class="muted">Sidebar style</p>
+            <div id="sidebar-style-group" class="segmented-row" role="group" aria-label="Sidebar style">
+              <button class="seg-btn" type="button" data-sidebar-style-choice="unified" aria-pressed="true">Unified pill</button>
+              <button class="seg-btn" type="button" data-sidebar-style-choice="pills" aria-pressed="false">Individual pills</button>
+            </div>
+            <div class="setting-row">
+              <label class="toggle-label" for="setting-quick-access">
+                <span>Quick access pinned dock</span>
+                <input id="setting-quick-access" type="checkbox">
+              </label>
+            </div>
+            <p class="muted">UI density</p>
+            <div id="density-group" class="segmented-row" role="group" aria-label="UI density">
+              <button class="seg-btn" type="button" data-density-choice="compact" aria-pressed="false">Compact</button>
+              <button class="seg-btn" type="button" data-density-choice="comfortable" aria-pressed="true">Comfortable</button>
+              <button class="seg-btn" type="button" data-density-choice="spacious" aria-pressed="false">Spacious</button>
+            </div>
+            <p class="muted">Corner roundness</p>
+            <div id="roundness-group" class="segmented-row" role="group" aria-label="Corner roundness">
+              <button class="seg-btn" type="button" data-roundness-choice="sharp" aria-pressed="false">Sharp</button>
+              <button class="seg-btn" type="button" data-roundness-choice="balanced" aria-pressed="true">Balanced</button>
+              <button class="seg-btn" type="button" data-roundness-choice="expressive" aria-pressed="false">Expressive</button>
+            </div>
+            <p class="muted">Now-playing bar</p>
+            <div id="player-style-group" class="segmented-row" role="group" aria-label="Now-playing bar style">
+              <button class="seg-btn" type="button" data-player-style-choice="docked" aria-pressed="true">Docked</button>
+              <button class="seg-btn" type="button" data-player-style-choice="floating" aria-pressed="false">Floating</button>
+            </div>
+            <p class="muted">Font scale</p>
+            <div id="font-scale-group" class="segmented-row" role="group" aria-label="Font scale">
+              <button class="seg-btn" type="button" data-font-scale-choice="90" aria-pressed="false">90%</button>
+              <button class="seg-btn" type="button" data-font-scale-choice="100" aria-pressed="true">100%</button>
+              <button class="seg-btn" type="button" data-font-scale-choice="110" aria-pressed="false">110%</button>
+              <button class="seg-btn" type="button" data-font-scale-choice="115" aria-pressed="false">115%</button>
+            </div>
+            <div class="setting-row">
+              <label for="setting-startup-view">Startup page</label>
+              <div class="md3-select-wrap">
+                <select id="setting-startup-view">
+                  <option value="home" selected>Home</option>
+                  <option value="library">Library</option>
+                  <option value="downloads">Offline downloads</option>
+                </select>
+                <svg class="md3-select-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+              </div>
+            </div>
+            <p class="muted">Motion</p>
+            <div id="motion-mode-group" class="segmented-row" role="group" aria-label="Motion mode">
+              <button class="seg-btn" type="button" data-motion-choice="system" aria-pressed="true">System</button>
+              <button class="seg-btn" type="button" data-motion-choice="reduced" aria-pressed="false">Reduced</button>
+            </div>
+          </section>
+
+          </section>
+          <section id="settings-pane-lyrics" class="settings-pane" data-settings-pane="lyrics" aria-label="Lyrics" hidden>
+          <section class="surface-card" aria-labelledby="lyrics-glow-heading">
+            <h3 id="lyrics-glow-heading">Lyrics glow</h3>
+            <div class="setting-row slider-setting-row">
+              <label for="setting-lyrics-glow">Glow intensity <output id="lyrics-glow-out">100%</output></label>
+              <input id="setting-lyrics-glow" type="range" min="0" max="200" step="10" value="100">
+            </div>
+          </section>
+          <section class="surface-card" aria-labelledby="lyrics-qol-heading">
+            <h3 id="lyrics-qol-heading">Lyrics</h3>
+            <p class="muted">Lyrics font size</p>
+            <div id="lyrics-size-group" class="segmented-row" role="group" aria-label="Lyrics font size">
+              <button class="seg-btn" type="button" data-lyrics-size-choice="small" aria-pressed="false">Small</button>
+              <button class="seg-btn" type="button" data-lyrics-size-choice="medium" aria-pressed="true">Medium</button>
+              <button class="seg-btn" type="button" data-lyrics-size-choice="large" aria-pressed="false">Large</button>
+              <button class="seg-btn" type="button" data-lyrics-size-choice="xlarge" aria-pressed="false">Extra large</button>
+            </div>
+            <p class="muted">Lyrics alignment</p>
+            <div id="lyrics-align-group" class="segmented-row" role="group" aria-label="Lyrics alignment">
+              <button class="seg-btn" type="button" data-lyrics-align-choice="left" aria-pressed="true">Left</button>
+              <button class="seg-btn" type="button" data-lyrics-align-choice="center" aria-pressed="false">Center</button>
+            </div>
+            <p class="muted">Fullscreen cover art</p>
+            <div id="fullscreen-art-style-group" class="segmented-row" role="group" aria-label="Fullscreen cover art style">
+              <button class="seg-btn" type="button" data-fullscreen-art-choice="blended" aria-pressed="true">Blended fullscreen</button>
+              <button class="seg-btn" type="button" data-fullscreen-art-choice="framed" aria-pressed="false">Framed square</button>
+            </div>
+            <div class="setting-row">
+              <label class="toggle-label" for="setting-lyrics-blur">
+                <span>Blur inactive lyrics</span>
+                <input id="setting-lyrics-blur" type="checkbox" checked>
+              </label>
+            </div>
+            <div class="setting-row">
+              <label class="toggle-label" for="setting-lyrics-backdrop">
+                <span>Lyrics album art backdrop</span>
+                <input id="setting-lyrics-backdrop" type="checkbox" checked>
+              </label>
+            </div>
+          </section>
+          </section>
+
+          <section id="settings-pane-playback" class="settings-pane" data-settings-pane="playback" aria-label="Playback" hidden>
+          <section class="surface-card" aria-labelledby="playback-settings-heading">
+            <h3 id="playback-settings-heading">Playback &amp; audio quality</h3>
+            <div class="setting-row">
+              <label class="toggle-label" for="setting-autoplay-related">
+                <span>Auto-play related tracks at end of queue</span>
+                <input id="setting-autoplay-related" type="checkbox" checked>
+              </label>
+            </div>
+            <div class="setting-row slider-setting-row">
+              <label for="setting-default-volume">Default startup volume <output id="default-volume-out">70%</output></label>
+              <input id="setting-default-volume" class="md3-volume-slider" type="range" min="0" max="100" step="1" value="70">
+            </div>
+            <div class="setting-row">
+              <label for="audio-quality">Stream quality</label>
+              <div class="md3-select-wrap">
+                <select id="audio-quality">
+                  <option value="low">Low (data saver)</option>
+                  <option value="normal">Normal</option>
+                  <option value="high" selected>High</option>
+                </select>
+                <svg class="md3-select-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+              </div>
+            </div>
+            <div class="setting-row">
+              <label class="toggle-label" for="fx-normalize">
+                <span>Volume normalization</span>
+                <input id="fx-normalize" type="checkbox">
+              </label>
+            </div>
+            <div class="setting-row">
+              <label class="toggle-label" for="fx-skip-silence">
+                <span>Skip silence</span>
+                <input id="fx-skip-silence" type="checkbox">
+              </label>
+            </div>
+            <div class="setting-row">
+              <label class="toggle-label" for="fx-gapless">
+                <span>Gapless playback</span>
+                <input id="fx-gapless" type="checkbox" checked>
+              </label>
+            </div>
+            <div class="setting-row">
+              <label class="toggle-label" for="setting-resume-queue">
+                <span>Resume queue on startup</span>
+                <input id="setting-resume-queue" type="checkbox" checked>
+              </label>
+            </div>
+          </section>
+          <section class="surface-card" aria-labelledby="sleep-timer-heading">
+            <h3 id="sleep-timer-heading">Sleep timer</h3>
+            <p id="sleep-timer-readout" class="muted">Sleep timer is off.</p>
+            <div id="sleep-timer-group" class="chip-row" role="group" aria-label="Sleep timer presets">
+              <button class="chip" type="button" data-sleep-min="0" aria-pressed="true">Off</button>
+              <button class="chip" type="button" data-sleep-min="15" aria-pressed="false">15 min</button>
+              <button class="chip" type="button" data-sleep-min="30" aria-pressed="false">30 min</button>
+              <button class="chip" type="button" data-sleep-min="45" aria-pressed="false">45 min</button>
+              <button class="chip" type="button" data-sleep-min="60" aria-pressed="false">60 min</button>
+            </div>
+          </section>
+          </section>
+
+          <section id="settings-pane-audiofx" class="settings-pane" data-settings-pane="audiofx" aria-label="Audio effects" hidden>
+          <section class="surface-card" aria-labelledby="eq-heading">
+            <h3 id="eq-heading">10-Band Equalizer, Tempo &amp; Pitch</h3>
+            <div class="setting-row">
+              <label class="toggle-label" for="fx-eq-enabled">
+                <span>Enable equalizer</span>
+                <input id="fx-eq-enabled" type="checkbox">
+              </label>
+            </div>
+            <div class="setting-row">
+              <label for="fx-eq-preset">Preset</label>
+              <div class="md3-select-wrap">
+                <select id="fx-eq-preset">
+                  <option value="flat">Flat</option>
+                  <option value="bass_boost">Bass Boost</option>
+                  <option value="vocal">Vocal</option>
+                  <option value="treble">Treble</option>
+                  <option value="acoustic">Acoustic</option>
+                  <option value="electronic">Electronic</option>
+                  <option value="custom">Custom</option>
+                </select>
+                <svg class="md3-select-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+              </div>
+            </div>
+            <div id="eq-bands-grid" class="eq-grid">
+              <div class="eq-band"><label for="eq-band-0">31 Hz <output id="eq-out-0">0 dB</output></label><input id="eq-band-0" data-band="0" type="range" min="-12" max="12" step="1" value="0"></div>
+              <div class="eq-band"><label for="eq-band-1">62 Hz <output id="eq-out-1">0 dB</output></label><input id="eq-band-1" data-band="1" type="range" min="-12" max="12" step="1" value="0"></div>
+              <div class="eq-band"><label for="eq-band-2">125 Hz <output id="eq-out-2">0 dB</output></label><input id="eq-band-2" data-band="2" type="range" min="-12" max="12" step="1" value="0"></div>
+              <div class="eq-band"><label for="eq-band-3">250 Hz <output id="eq-out-3">0 dB</output></label><input id="eq-band-3" data-band="3" type="range" min="-12" max="12" step="1" value="0"></div>
+              <div class="eq-band"><label for="eq-band-4">500 Hz <output id="eq-out-4">0 dB</output></label><input id="eq-band-4" data-band="4" type="range" min="-12" max="12" step="1" value="0"></div>
+              <div class="eq-band"><label for="eq-band-5">1 kHz <output id="eq-out-5">0 dB</output></label><input id="eq-band-5" data-band="5" type="range" min="-12" max="12" step="1" value="0"></div>
+              <div class="eq-band"><label for="eq-band-6">2 kHz <output id="eq-out-6">0 dB</output></label><input id="eq-band-6" data-band="6" type="range" min="-12" max="12" step="1" value="0"></div>
+              <div class="eq-band"><label for="eq-band-7">4 kHz <output id="eq-out-7">0 dB</output></label><input id="eq-band-7" data-band="7" type="range" min="-12" max="12" step="1" value="0"></div>
+              <div class="eq-band"><label for="eq-band-8">8 kHz <output id="eq-out-8">0 dB</output></label><input id="eq-band-8" data-band="8" type="range" min="-12" max="12" step="1" value="0"></div>
+              <div class="eq-band"><label for="eq-band-9">16 kHz <output id="eq-out-9">0 dB</output></label><input id="eq-band-9" data-band="9" type="range" min="-12" max="12" step="1" value="0"></div>
+            </div>
+            <div class="split-grid">
+              <div>
+                <label for="fx-tempo">Tempo <output id="fx-tempo-out">1.00×</output></label>
+                <input id="fx-tempo" type="range" min="0.5" max="2.0" step="0.05" value="1">
+              </div>
+              <div>
+                <label for="fx-pitch">Pitch <output id="fx-pitch-out">1.00×</output></label>
+                <input id="fx-pitch" type="range" min="0.5" max="2.0" step="0.05" value="1">
+              </div>
+            </div>
+            <div class="chip-row">
+              <button id="fx-apply" type="button">Apply audio FX</button>
+              <button id="fx-reset" class="outlined" type="button">Reset FX</button>
+            </div>
+          </section>
+          </section>
+
+          <section id="settings-pane-data" class="settings-pane" data-settings-pane="data" aria-label="Data and reset" hidden>
+          <section class="surface-card settings-actions-card" aria-labelledby="reset-heading">
+            <h3 id="reset-heading">Reset customizations</h3>
+            <p class="muted">Restore theme, layout, lyrics, and playback appearance options to their defaults.</p>
+            <div class="chip-row">
+              <button id="settings-reset-custom" class="outlined" type="button">Reset customizations to defaults</button>
+            </div>
+          </section>
+          <section class="surface-card" aria-labelledby="backup-heading">
+            <h3 id="backup-heading">Backup &amp; restore local data</h3>
+            <p class="muted">Exports settings, local playlists, and listening history only. Account credentials are never included.</p>
+            <div class="chip-row">
+              <button id="backup-export-btn" class="tonal" type="button">Export JSON</button>
+              <button id="backup-import-btn" class="outlined" type="button">Import JSON</button>
+            </div>
+            <label class="visually-hidden" for="backup-json-area">Backup JSON data</label>
+            <textarea id="backup-json-area" class="backup-area" placeholder="Exported JSON appears here, or paste backup JSON to restore."></textarea>
+          </section>
+          </section>
+            </div>
+          </div>
+        </div>
+      </dialog>
+    </main>
+
+    <!-- ==================== QUEUE DRAWER (ANCHORED ABOVE PLAYER) ==================== -->
+    <aside id="view-queue" class="queue-drawer" hidden aria-labelledby="queue-heading">
+      <div class="queue-drawer-header">
+        <div class="queue-drawer-top">
+          <div>
+            <h2 id="queue-heading">Up next</h2>
+            <p id="queue-summary" class="muted">Queue is empty.</p>
+          </div>
+          <button id="queue-close" class="queue-icon-btn queue-close-btn" type="button" aria-label="Close queue" title="Close">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6l-12 12"/></svg>
+          </button>
+        </div>
+        <div class="queue-toolbar">
+          <div class="queue-toolbar-left">
+            <button id="queue-shuffle" class="queue-icon-btn" type="button" aria-pressed="false" aria-label="Shuffle: Off" title="Shuffle: Off">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+            </button>
+            <button id="queue-repeat" class="queue-icon-btn icon-swap-slot" type="button" aria-pressed="false" data-repeat="off" aria-label="Repeat: Off" title="Repeat: Off">
+              <svg id="queue-repeat-icon" class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+              <svg id="queue-repeat-one-icon" class="icon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3M11 10.5l1.5-1v5"/></svg>
+            </button>
+          </div>
+          <button id="queue-clear" class="queue-icon-btn queue-icon-btn--danger" type="button" aria-label="Clear queue" title="Clear queue">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6"/></svg>
+          </button>
+        </div>
+      </div>
+      <p id="queue-status" class="muted" role="status" aria-live="polite"></p>
+      <ul id="queue-list" class="track-list" aria-label="Playback queue"></ul>
+    </aside>
+
+    <!-- ==================== PERSISTENT NOW-PLAYING BAR ==================== -->
+    <section id="music-player" class="player now-playing-bar" hidden aria-labelledby="playing-title">
+      <div class="np-meta">
+        <button id="playing-art" class="np-art np-open-lyrics" type="button" aria-label="Open full-screen lyrics" title="Open full-screen lyrics">♪</button>
+        <div class="np-text">
+          <div class="np-title-row">
+            <button id="playing-title" class="np-title-btn np-open-lyrics" type="button" aria-label="Open full-screen lyrics" title="Open full-screen lyrics"></button>
+            <button id="download-current" class="icon-btn icon-btn-heart" type="button" aria-pressed="false" aria-label="Save track" title="Save track">
+              <svg class="icon icon-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.4l-1.2-1.1C6.1 15 3 12.2 3 8.7 3 5.9 5.2 3.8 8 3.8c1.6 0 3.1.8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.1 5 4.9 0 3.5-3.1 6.3-7.8 10.6L12 20.4z"/></svg>
+            </button>
+          </div>
+          <p id="playing-artist"></p>
+        </div>
+      </div>
+
+      <div class="np-center">
+        <div class="controls">
+          <button id="player-shuffle" class="icon-btn icon-only-btn" type="button" aria-pressed="false" aria-label="Toggle shuffle" title="Shuffle">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+          </button>
+          <button id="prev-track" class="icon-btn icon-only-btn" type="button" aria-label="Previous track" title="Previous">
+            <svg class="icon icon-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6a1 1 0 0 1 1 1v10a1 1 0 1 1-2 0V7a1 1 0 0 1 1-1zm3.4 6.82l7.05 4.86A1 1 0 0 0 19 16.86V7.14a1 1 0 0 0-1.55-.82l-7.05 4.86a1 1 0 0 0 0 1.64z"/></svg>
+          </button>
+          <button id="play-pause" class="play-pause-btn icon-swap-slot" type="button" aria-label="Pause" title="Pause">
+            <svg id="play-icon" class="icon icon-fill" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 6.82v10.36c0 .79.87 1.27 1.54.84l8.14-5.18a1 1 0 0 0 0-1.69L9.54 5.98A.998.998 0 0 0 8 6.82z"/></svg>
+            <svg id="pause-icon" class="icon icon-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 19c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2s-2 .9-2 2v10c0 1.1.9 2 2 2zm6-12v10c0 1.1.9 2 2 2s2-.9 2-2V7c0-1.1-.9-2-2-2s-2 .9-2 2z"/></svg>
+          </button>
+          <button id="next-track" class="icon-btn icon-only-btn" type="button" aria-label="Next track" title="Next">
+            <svg class="icon icon-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6a1 1 0 0 1 1 1v10a1 1 0 1 1-2 0V7a1 1 0 0 1 1-1zM5 7.14v9.72a1 1 0 0 0 1.55.82l7.05-4.86a1 1 0 0 0 0-1.64L6.55 6.32A1 1 0 0 0 5 7.14z"/></svg>
+          </button>
+          <button id="player-repeat" class="icon-btn icon-only-btn icon-swap-slot" type="button" aria-pressed="false" data-repeat="off" aria-label="Repeat: Off" title="Repeat: Off">
+            <svg id="player-repeat-icon" class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            <svg id="player-repeat-one-icon" class="icon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3M11 10.5l1.5-1v5"/></svg>
+          </button>
+        </div>
+        <div class="seek-row">
+          <label class="visually-hidden" for="track-seek">Track position</label>
+          <output id="track-time">0:00</output>
+          <div id="player-scrubber" class="md3-scrubber" data-playing="false">
+            <div class="md3-scrubber-track" aria-hidden="true"></div>
+            <div class="md3-scrubber-wave-clip" aria-hidden="true">
+              <svg class="md3-scrubber-wave-svg" viewBox="0 0 1152 20" width="1152" height="20" preserveAspectRatio="none">
+                <path class="md3-scrubber-wave-path" vector-effect="non-scaling-stroke" d="M 0 10 Q 6 2 12 10 T 24 10 T 36 10 T 48 10 T 60 10 T 72 10 T 84 10 T 96 10 T 108 10 T 120 10 T 132 10 T 144 10 T 156 10 T 168 10 T 180 10 T 192 10 T 204 10 T 216 10 T 228 10 T 240 10 T 252 10 T 264 10 T 276 10 T 288 10 T 300 10 T 312 10 T 324 10 T 336 10 T 348 10 T 360 10 T 372 10 T 384 10 T 396 10 T 408 10 T 420 10 T 432 10 T 444 10 T 456 10 T 468 10 T 480 10 T 492 10 T 504 10 T 516 10 T 528 10 T 540 10 T 552 10 T 564 10 T 576 10 T 588 10 T 600 10 T 612 10 T 624 10 T 636 10 T 648 10 T 660 10 T 672 10 T 684 10 T 696 10 T 708 10 T 720 10 T 732 10 T 744 10 T 756 10 T 768 10 T 780 10 T 792 10 T 804 10 T 816 10 T 828 10 T 840 10 T 852 10 T 864 10 T 876 10 T 888 10 T 900 10 T 912 10 T 924 10 T 936 10 T 948 10 T 960 10 T 972 10 T 984 10 T 996 10 T 1008 10 T 1020 10 T 1032 10 T 1044 10 T 1056 10 T 1068 10 T 1080 10 T 1092 10 T 1104 10 T 1116 10 T 1128 10 T 1140 10 T 1152 10"/>
+              </svg>
+            </div>
+            <span class="md3-scrubber-thumb" aria-hidden="true"></span>
+            <input id="track-seek" class="md3-scrubber-input" type="range" min="0" max="1" step="0.1" value="0">
+          </div>
+          <output id="track-duration">0:00</output>
+        </div>
+      </div>
+
+      <div class="np-right">
+        <button id="mute-music" class="icon-btn icon-only-btn icon-swap-slot" type="button" aria-pressed="false" aria-label="Mute" title="Mute">
+          <svg id="mute-icon-on" class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H3a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h3l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          <svg id="mute-icon-off" class="icon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M11 5L6 9H3a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h3l5 4V5zM22 9l-6 6M16 9l6 6"/></svg>
+        </button>
+        <div class="volume-wrap">
+          <label class="visually-hidden" for="track-volume">Volume</label>
+          <input id="track-volume" class="md3-volume-slider" type="range" min="0" max="100" value="70">
+        </div>
+        <button id="player-queue-btn" class="icon-btn icon-only-btn" type="button" aria-expanded="false" aria-controls="view-queue" aria-label="Toggle queue" title="Queue">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h9M16 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm0 0v-6l5-1.2"/></svg>
+        </button>
+        <button id="expand-player" class="icon-btn icon-only-btn" type="button" aria-label="Open full-screen lyrics" title="Lyrics">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M8 10h8M4 14h16M7 18h10"/></svg>
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <!-- ==================== FULL-SCREEN IMMERSIVE LYRICS OVERLAY ==================== -->
+  <dialog id="now-playing-sheet" class="immersive-sheet" aria-labelledby="sheet-title">
+    <div id="sheet-backdrop" class="sheet-backdrop" aria-hidden="true"></div>
+    <div class="sheet-art-stage" aria-hidden="true">
+      <div id="sheet-art" class="sheet-art">♪</div>
+      <div id="sheet-art-blur" class="sheet-art-blur"></div>
+      <div class="sheet-art-blend"></div>
+      <div class="sheet-left-scrim"></div>
+    </div>
+    <button id="sheet-close" class="sheet-close-btn" type="button" aria-label="Close lyrics view" title="Close">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6l-12 12"/></svg>
+    </button>
+    <div class="sheet-layout">
+      <div class="sheet-left">
+        <button id="sheet-art-focus" class="sheet-art-focus-btn" type="button" aria-label="Show lyrics only" title="Show lyrics only"></button>
+        <div class="sheet-left-overlay">
+          <button id="sheet-framed-art" class="sheet-framed-art" type="button" aria-label="Show lyrics only" title="Show lyrics only">♪</button>
+          <div class="sheet-meta">
+            <div class="sheet-title-row">
+              <h2 id="sheet-title">Now playing</h2>
+              <button id="sheet-save-btn" class="sheet-ctrl-btn sheet-heart-btn" type="button" aria-pressed="false" aria-label="Save track" title="Save track">
+                <svg class="icon icon-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.4l-1.2-1.1C6.1 15 3 12.2 3 8.7 3 5.9 5.2 3.8 8 3.8c1.6 0 3.1.8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.1 5 4.9 0 3.5-3.1 6.3-7.8 10.6L12 20.4z"/></svg>
+              </button>
+            </div>
+            <p id="sheet-artist" class="sheet-artist"></p>
+          </div>
+          <div class="sheet-controls">
+            <button id="sheet-shuffle" class="sheet-ctrl-btn" type="button" aria-pressed="false" aria-label="Toggle shuffle" title="Shuffle">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+            </button>
+            <button id="sheet-prev" class="sheet-ctrl-btn" type="button" aria-label="Previous track" title="Previous">
+              <svg class="icon icon-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6a1 1 0 0 1 1 1v10a1 1 0 1 1-2 0V7a1 1 0 0 1 1-1zm3.4 6.82l7.05 4.86A1 1 0 0 0 19 16.86V7.14a1 1 0 0 0-1.55-.82l-7.05 4.86a1 1 0 0 0 0 1.64z"/></svg>
+            </button>
+            <button id="sheet-play-pause" class="sheet-play-btn icon-swap-slot" type="button" aria-label="Pause" title="Pause">
+              <svg id="sheet-play-icon" class="icon icon-fill" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 6.82v10.36c0 .79.87 1.27 1.54.84l8.14-5.18a1 1 0 0 0 0-1.69L9.54 5.98A.998.998 0 0 0 8 6.82z"/></svg>
+              <svg id="sheet-pause-icon" class="icon icon-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 19c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2s-2 .9-2 2v10c0 1.1.9 2 2 2zm6-12v10c0 1.1.9 2 2 2s2-.9 2-2V7c0-1.1-.9-2-2-2s-2 .9-2 2z"/></svg>
+            </button>
+            <button id="sheet-next" class="sheet-ctrl-btn" type="button" aria-label="Next track" title="Next">
+              <svg class="icon icon-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6a1 1 0 0 1 1 1v10a1 1 0 1 1-2 0V7a1 1 0 0 1 1-1zM5 7.14v9.72a1 1 0 0 0 1.55.82l7.05-4.86a1 1 0 0 0 0-1.64L6.55 6.32A1 1 0 0 0 5 7.14z"/></svg>
+            </button>
+            <button id="sheet-repeat" class="sheet-ctrl-btn icon-swap-slot" type="button" aria-pressed="false" data-repeat="off" aria-label="Repeat: Off" title="Repeat: Off">
+              <svg id="sheet-repeat-icon" class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+              <svg id="sheet-repeat-one-icon" class="icon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3M11 10.5l1.5-1v5"/></svg>
+            </button>
+          </div>
+          <div class="sheet-seek-row">
+            <output id="sheet-time">0:00</output>
+            <div id="sheet-scrubber" class="md3-scrubber" data-playing="false">
+              <div class="md3-scrubber-track" aria-hidden="true"></div>
+              <div class="md3-scrubber-wave-clip" aria-hidden="true">
+                <svg class="md3-scrubber-wave-svg" viewBox="0 0 1152 20" width="1152" height="20" preserveAspectRatio="none">
+                  <path class="md3-scrubber-wave-path" vector-effect="non-scaling-stroke" d="M 0 10 Q 6 2 12 10 T 24 10 T 36 10 T 48 10 T 60 10 T 72 10 T 84 10 T 96 10 T 108 10 T 120 10 T 132 10 T 144 10 T 156 10 T 168 10 T 180 10 T 192 10 T 204 10 T 216 10 T 228 10 T 240 10 T 252 10 T 264 10 T 276 10 T 288 10 T 300 10 T 312 10 T 324 10 T 336 10 T 348 10 T 360 10 T 372 10 T 384 10 T 396 10 T 408 10 T 420 10 T 432 10 T 444 10 T 456 10 T 468 10 T 480 10 T 492 10 T 504 10 T 516 10 T 528 10 T 540 10 T 552 10 T 564 10 T 576 10 T 588 10 T 600 10 T 612 10 T 624 10 T 636 10 T 648 10 T 660 10 T 672 10 T 684 10 T 696 10 T 708 10 T 720 10 T 732 10 T 744 10 T 756 10 T 768 10 T 780 10 T 792 10 T 804 10 T 816 10 T 828 10 T 840 10 T 852 10 T 864 10 T 876 10 T 888 10 T 900 10 T 912 10 T 924 10 T 936 10 T 948 10 T 960 10 T 972 10 T 984 10 T 996 10 T 1008 10 T 1020 10 T 1032 10 T 1044 10 T 1056 10 T 1068 10 T 1080 10 T 1092 10 T 1104 10 T 1116 10 T 1128 10 T 1140 10 T 1152 10"/>
+                </svg>
+              </div>
+              <span class="md3-scrubber-thumb" aria-hidden="true"></span>
+              <input id="sheet-seek" class="md3-scrubber-input" type="range" min="0" max="1" step="0.1" value="0" aria-label="Track position">
+            </div>
+            <output id="sheet-duration">0:00</output>
+          </div>
+          <div class="sheet-actions-row">
+            <button id="sheet-tab-lyrics" class="sheet-util-btn" type="button" aria-pressed="true" aria-label="Lyrics" title="Lyrics">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M8 10h8M4 14h16M7 18h10"/></svg>
+            </button>
+            <button id="sheet-queue-btn" class="sheet-util-btn" type="button" aria-expanded="false" aria-pressed="false" aria-controls="sheet-queue-panel" aria-label="Toggle queue" title="Queue">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h9M16 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm0 0v-6l5-1.2"/></svg>
+            </button>
+          </div>
+          <div class="sheet-volume-row">
+            <button id="sheet-mute" class="sheet-util-btn icon-swap-slot" type="button" aria-pressed="false" aria-label="Mute" title="Mute">
+              <svg id="sheet-mute-icon-on" class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H3a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h3l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              <svg id="sheet-mute-icon-off" class="icon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M11 5L6 9H3a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h3l5 4V5zM22 9l-6 6M16 9l6 6"/></svg>
+            </button>
+            <input id="sheet-volume" class="sheet-volume-slider md3-volume-slider" type="range" min="0" max="100" value="70" aria-label="Volume">
+          </div>
+        </div>
+      </div>
+      <div class="sheet-right">
+        <p id="sheet-status" class="sheet-status" role="status" aria-live="polite"></p>
+        <div id="sheet-lyrics-pane" class="sheet-lyrics-pane">
+          <ul id="lyrics-synced" class="lyrics-list" hidden aria-label="Synced lyrics"></ul>
+          <pre id="lyrics-plain" class="lyrics-plain" hidden></pre>
+          <div class="sheet-lyrics-footer">
+            <span id="lyrics-synced-badge" class="lyrics-synced-badge" hidden>Synced</span>
+            <p id="lyrics-source" class="sheet-source"></p>
+          </div>
+        </div>
+        <aside id="sheet-queue-panel" class="sheet-queue-panel" aria-labelledby="sheet-queue-heading" aria-hidden="true" inert>
+          <div class="sheet-queue-header">
+            <div class="sheet-queue-title-group">
+              <h3 id="sheet-queue-heading">Up next</h3>
+              <p id="sheet-queue-summary" class="sheet-source">Queue is empty.</p>
+            </div>
+            <div class="sheet-queue-actions queue-toolbar">
+              <div class="queue-toolbar-left">
+                <button id="sheet-queue-shuffle" class="sheet-queue-chip queue-icon-btn" type="button" aria-pressed="false" aria-label="Shuffle: Off" title="Shuffle: Off">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+                </button>
+                <button id="sheet-queue-repeat" class="sheet-queue-chip queue-icon-btn icon-swap-slot" type="button" aria-pressed="false" data-repeat="off" aria-label="Repeat: Off" title="Repeat: Off">
+                  <svg id="sheet-queue-repeat-icon" class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                  <svg id="sheet-queue-repeat-one-icon" class="icon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3M11 10.5l1.5-1v5"/></svg>
+                </button>
+              </div>
+              <button id="sheet-queue-clear" class="sheet-queue-chip sheet-queue-chip-danger queue-icon-btn queue-icon-btn--danger" type="button" aria-label="Clear queue" title="Clear queue">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6"/></svg>
+              </button>
+            </div>
+          </div>
+          <p id="sheet-queue-status" class="sheet-source" role="status" aria-live="polite"></p>
+          <ul id="sheet-queue-list" class="sheet-queue-list" aria-label="Fullscreen playback queue"></ul>
+        </aside>
+      </div>
+    </div>
+    <div id="sheet-focus-zone" class="sheet-focus-zone">
+      <div id="sheet-focus-bar" class="sheet-focus-bar" role="group" aria-label="Now playing controls">
+        <button id="sheet-focus-art" class="sheet-focus-art" type="button" aria-label="Show album art and controls" title="Show album art and controls"></button>
+        <div class="sheet-focus-meta">
+          <strong id="sheet-focus-title">Now playing</strong>
+          <span id="sheet-focus-artist"></span>
+        </div>
+        <div class="sheet-focus-controls">
+          <button id="sheet-focus-prev" class="sheet-focus-ctrl" type="button" aria-label="Previous track" title="Previous">
+            <svg class="icon icon-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6a1 1 0 0 1 1 1v10a1 1 0 1 1-2 0V7a1 1 0 0 1 1-1zm3.4 6.82l7.05 4.86A1 1 0 0 0 19 16.86V7.14a1 1 0 0 0-1.55-.82l-7.05 4.86a1 1 0 0 0 0 1.64z"/></svg>
+          </button>
+          <button id="sheet-focus-play" class="sheet-focus-play icon-swap-slot" type="button" aria-label="Pause" title="Pause">
+            <svg id="sheet-focus-play-icon" class="icon icon-fill" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 6.82v10.36c0 .79.87 1.27 1.54.84l8.14-5.18a1 1 0 0 0 0-1.69L9.54 5.98A.998.998 0 0 0 8 6.82z"/></svg>
+            <svg id="sheet-focus-pause-icon" class="icon icon-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 19c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2s-2 .9-2 2v10c0 1.1.9 2 2 2zm6-12v10c0 1.1.9 2 2 2s2-.9 2-2V7c0-1.1-.9-2-2-2s-2 .9-2 2z"/></svg>
+          </button>
+          <button id="sheet-focus-next" class="sheet-focus-ctrl" type="button" aria-label="Next track" title="Next">
+            <svg class="icon icon-fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6a1 1 0 0 1 1 1v10a1 1 0 1 1-2 0V7a1 1 0 0 1 1-1zM5 7.14v9.72a1 1 0 0 0 1.55.82l7.05-4.86a1 1 0 0 0 0-1.64L6.55 6.32A1 1 0 0 0 5 7.14z"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ==================== PLAYLIST PICKER DIALOG ==================== -->
+  <dialog id="playlist-picker-dialog" aria-labelledby="picker-heading">
+    <div class="dialog-header">
+      <h2 id="picker-heading">Add to playlist</h2>
+      <button id="picker-close" class="outlined" type="button">Close</button>
+    </div>
+    <p id="picker-track-label" class="muted"></p>
+    <ul id="picker-list" class="track-list" aria-label="Choose playlist"></ul>
+  </dialog>
+
+  <!-- ==================== ABOUT DIALOG ==================== -->
+  <dialog id="about-dialog" aria-labelledby="about-heading">
+    <h2 id="about-heading"><img src="kokis-icon.png" class="app-brand-icon app-brand-icon--lg" alt="" aria-hidden="true"><span>Kokis Player</span></h2>
+    <p>An independent Material 3 desktop YouTube Music client.</p>
+    <p class="muted">Not affiliated with Google or YouTube. Keyboard shortcuts: Space play/pause, Left/Right seek, Up/Down volume, M mute, N/P next/prev, / search.</p>
+    <div class="account-actions">
+      <a href="diagnostics.html" class="md3-btn-link outlined">Audio diagnostics</a>
+      <button id="about-close" type="button">Close</button>
+    </div>
+  </dialog>
+
+  <!-- ==================== QUICK ACCESS TOOLTIP ==================== -->
+  <div id="quick-access-tooltip" class="quick-access-tooltip" role="tooltip" hidden></div>
+
+  <!-- ==================== TRACK CONTEXT MENU ==================== -->
+  <div id="track-context-menu" class="md3-context-menu" role="menu" aria-label="Track actions" hidden>
+    <button class="md3-context-menu-item" type="button" role="menuitem" data-ctx-action="play-next">
+      <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12M3 10h12M3 14h8M17 12l5 3.5-5 3.5V12z"/></svg>
+      <span>Play next</span>
+    </button>
+    <button class="md3-context-menu-item md3-context-menu-item--danger" type="button" role="menuitem" data-ctx-action="remove-queue">
+      <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12M3 10h10M3 14h8M15 13l6 6M21 13l-6 6"/></svg>
+      <span>Remove from queue</span>
+    </button>
+    <button class="md3-context-menu-item md3-context-menu-item--danger" type="button" role="menuitem" data-ctx-action="remove-playlist">
+      <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>
+      <span>Remove from playlist</span>
+    </button>
+    <button class="md3-context-menu-item" type="button" role="menuitem" data-ctx-action="open-artist">
+      <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
+      <span>Open artist</span>
+    </button>
+    <button class="md3-context-menu-item" type="button" role="menuitem" data-ctx-action="open-album">
+      <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
+      <span>Open album</span>
+    </button>
+  </div>
+
+  <!-- ==================== MD3 SNACKBAR ==================== -->
+  <div id="app-snackbar" class="md3-snackbar" data-variant="info" role="status" aria-live="polite" aria-atomic="true" hidden>
+    <span id="snackbar-message" class="md3-snackbar__label"></span>
+    <button id="snackbar-dismiss" class="md3-snackbar__action" type="button">Dismiss</button>
+  </div>
+</body>
+</html>
