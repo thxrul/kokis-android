@@ -735,13 +735,13 @@ test('polish round: titlebar badge removed, paused sheet play hover uses theme c
   assert.match(shell, /isSafeMotionUrl/);
 });
 
-test('Kokis Player rebranding, glowing cat icon, cover-fullscreen CSS, transparent scrollbar, and smooth Settings hover', () => {
-  // Kokis Player branding in index.html
-  assert.match(indexHtml, /<title>Kokis Player<\/title>/);
-  assert.match(indexHtml, /<span class="titlebar-brand" data-tauri-drag-region aria-label="Kokis Player" title="Kokis Player"><img src="kokis-icon\.png" class="app-brand-icon" alt="Kokis Player"><\/span>/);
-  assert.match(indexHtml, /<span class="brand-title"><img src="kokis-icon\.png" class="app-brand-icon app-brand-icon--sm" alt="" aria-hidden="true"><span>Kokis Player<\/span><\/span>/);
-  assert.match(indexHtml, /id="settings-about-open"[^>]*>About Kokis Player<\/button>/);
-  assert.match(indexHtml, /<h2 id="about-heading"><img src="kokis-icon\.png" class="app-brand-icon app-brand-icon--lg" alt="" aria-hidden="true"><span>Kokis Player<\/span><\/h2>/);
+test('Kokis Mobile rebranding, glowing cat icon, cover-fullscreen CSS, transparent scrollbar, and smooth Settings hover', () => {
+  // Kokis Mobile branding in index.html
+  assert.match(indexHtml, /<title>Kokis Mobile<\/title>/);
+  assert.match(indexHtml, /<span class="titlebar-brand" data-tauri-drag-region aria-label="Kokis Mobile" title="Kokis Mobile"><img src="kokis-icon\.png" class="app-brand-icon" alt="Kokis Mobile"><\/span>/);
+  assert.match(indexHtml, /<span class="brand-title"><img src="kokis-icon\.png" class="app-brand-icon app-brand-icon--sm" alt="" aria-hidden="true"><span>Kokis Mobile<\/span><\/span>/);
+  assert.match(indexHtml, /id="settings-about-open"[^>]*>About Kokis Mobile<\/button>/);
+  assert.match(indexHtml, /<h2 id="about-heading"><img src="kokis-icon\.png" class="app-brand-icon app-brand-icon--lg" alt="" aria-hidden="true"><span>Kokis Mobile<\/span><\/h2>/);
   assert.doesNotMatch(indexHtml, /kYuutube/, 'index.html must not contain visible kYuutube branding');
 
   // Glowing cat icon CSS + reduced-motion guard
@@ -817,3 +817,74 @@ test('GPU compositor hover/scroll optimizations prevent dynamic row blur, nested
   assert.match(css, /\.is-scrolling-pane > \*\s*\{\s*pointer-events:\s*none;\s*\}/);
   assert.match(shellSrc, /function bindScrollHoverGuard|const bindScrollHoverGuard/);
 });
+
+test('Phase 1 mobile shell: viewport-fit=cover, default material3 design, strictly scoped liquid-glass.css, and safe-area fallbacks', () => {
+  const liquidGlassCss = readFileSync(new URL('../web/liquid-glass.css', import.meta.url), 'utf8');
+
+  // index.html mobile viewport, default design attribute, and stylesheet link ordering
+  assert.match(indexHtml, /<meta\s+name="viewport"\s+content="width=device-width,initial-scale=1,viewport-fit=cover">/);
+  assert.match(indexHtml, /<html[^>]+data-theme="dark"[^>]+data-contrast="standard"[^>]+data-palette="violet"[^>]+data-design="material3"/);
+  const styleIdx = indexHtml.indexOf('<link rel="stylesheet" href="style.css">');
+  const lgIdx = indexHtml.indexOf('<link rel="stylesheet" href="liquid-glass.css">');
+  assert.ok(styleIdx >= 0 && lgIdx > styleIdx, 'liquid-glass.css must be linked immediately after style.css');
+  assert.match(indexHtml, /<link rel="stylesheet" href="style\.css">\s*<link rel="stylesheet" href="liquid-glass\.css">/);
+
+  // Every CSS rule selector (including inside @media blocks) must be strictly scoped under html[data-design="liquid-glass"]
+  const stripped = liquidGlassCss.replace(/\/\*[\s\S]*?\*\//g, '');
+  const collectSelectors = (source, out = []) => {
+    let i = 0;
+    while (i < source.length) {
+      const open = source.indexOf('{', i);
+      if (open === -1) break;
+      const prelude = source.slice(i, open).trim();
+      let depth = 1;
+      let j = open + 1;
+      while (j < source.length && depth > 0) {
+        if (source[j] === '{') depth++;
+        else if (source[j] === '}') depth--;
+        j++;
+      }
+      const body = source.slice(open + 1, j - 1);
+      if (prelude.startsWith('@media') || prelude.startsWith('@supports') || prelude.startsWith('@starting-style')) {
+        collectSelectors(body, out);
+      } else if (prelude.startsWith('@keyframes')) {
+        // Keyframe step selectors are exempt
+      } else if (prelude) {
+        for (const sel of prelude.split(',')) {
+          const trimmed = sel.trim();
+          if (trimmed) out.push(trimmed);
+        }
+      }
+      i = j;
+    }
+    return out;
+  };
+  const selectors = collectSelectors(stripped);
+  assert.ok(selectors.length >= 25, `Expected comprehensive liquid-glass.css rules, got ${selectors.length}`);
+  for (const sel of selectors) {
+    assert.ok(
+      sel.startsWith('html[data-design="liquid-glass"]'),
+      `Unscoped selector leaked in liquid-glass.css: "${sel}"`
+    );
+  }
+
+  // Optical glass tokens, floating capsules, specular rim, safe-area insets, and all 5 a11y fallbacks
+  assert.match(liquidGlassCss, /--lg-fill-base:/);
+  assert.match(liquidGlassCss, /--lg-blur:\s*blur\(28px\)\s*saturate\(190%\)/);
+  assert.match(liquidGlassCss, /inset 0 1px 0/);
+  assert.match(liquidGlassCss, /env\(safe-area-inset-top/);
+  assert.match(liquidGlassCss, /env\(safe-area-inset-bottom/);
+  assert.match(liquidGlassCss, /html\[data-design="liquid-glass"\] \.app-nav[\s\S]*?border-radius:\s*var\(--lg-radius-capsule\)/);
+  assert.match(liquidGlassCss, /html\[data-design="liquid-glass"\] #music-player\.now-playing-bar[\s\S]*?border-radius:\s*var\(--lg-radius-capsule\)/);
+  assert.match(liquidGlassCss, /@media\s*\(prefers-reduced-transparency:\s*reduce\)/);
+  assert.match(liquidGlassCss, /@media\s*\(prefers-contrast:\s*more\)/);
+  assert.match(liquidGlassCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  assert.match(liquidGlassCss, /html\[data-design="liquid-glass"\]\[data-blur="off"\]/);
+  assert.match(liquidGlassCss, /html\[data-design="liquid-glass"\]\[data-contrast="high"\]/);
+
+  // style.css mobile shell & touch focus-bar reveal rules
+  assert.match(css, /html\[data-platform="android"\],\s*html\[data-platform="ios"\]\s*\{[^}]*--titlebar-height:\s*0px;/s);
+  assert.match(css, /html\[data-platform="android"\] #app-titlebar,\s*html\[data-platform="ios"\] #app-titlebar\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(css, /#now-playing-sheet\.lyrics-focus\.focus-bar-visible #sheet-focus-bar/);
+});
+

@@ -17,7 +17,31 @@
   const thumbCache = new Map();
 
   const isYt4x3Thumb = (url) => Boolean(typeof url === 'string' && YT_4X3_THUMB_RE.test(url));
-  const cachedArtSrc = (safeUrl) => (IS_TAURI_RUNTIME && safeUrl ? `http://kyuuart.localhost/img?u=${encodeURIComponent(safeUrl)}` : safeUrl);
+
+  function isAppleWebView(platformOverride) {
+    const rawPlatform = typeof platformOverride === 'string' && platformOverride
+      ? platformOverride
+      : (typeof document !== 'undefined' && document?.documentElement?.dataset?.platform) || '';
+    const platform = rawPlatform.trim().toLowerCase();
+    if (platform === 'ios' || platform === 'ipados' || platform === 'macos' || platform === 'darwin') {
+      return true;
+    }
+    if (platform === 'android' || platform === 'windows' || platform === 'linux') {
+      return false;
+    }
+    const ua = typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string'
+      ? navigator.userAgent
+      : '';
+    return /\b(iPhone|iPad|iPod|Macintosh|Mac OS X)\b/i.test(ua) && !/\bAndroid\b/i.test(ua);
+  }
+
+  function cachedArtSrc(safeUrl, platformOverride) {
+    if (!IS_TAURI_RUNTIME || !safeUrl) return safeUrl;
+    const prefix = isAppleWebView(platformOverride)
+      ? 'kyuuart://localhost/img?u='
+      : 'http://kyuuart.localhost/img?u=';
+    return `${prefix}${encodeURIComponent(safeUrl)}`;
+  }
 
   function safeThumbUrl(url) {
     if (typeof url !== 'string' || !url) return '';

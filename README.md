@@ -1,18 +1,30 @@
-# Kokis Player
+# Kokis Mobile
 
-![Kokis Player icon](web/kokis-icon.png "width=96")
+![Kokis Mobile icon](web/kokis-icon.png "width=96")
 
-A native desktop music player for **YouTube Music** — no browser tab, no embedded
-web player. Search, browse, play, queue, and download your music from a fast,
-lightweight app built with Rust and [Tauri](https://tauri.app).
+A native cross-platform music player for **YouTube Music** built with Rust and
+[Tauri](https://tauri.app) v2 — no browser tab, no embedded web player. Designed
+with **dual platform-native design systems**:
 
-> **Status:** v0.0.1 — in active development. It works today, but expect rough
-> edges. See [To be fixed](#to-be-fixed) before relying on it.
+- **Android** — **Material 3** (`data-design="material3"`) with tonal surfaces,
+  dynamic artwork-driven accents, M3 bottom navigation bar, and `>= 48x48px`
+  touch targets (planned Media3/ExoPlayer + `DynamicsProcessing` EQ backend).
+- **iOS** — **Liquid Glass** (`data-design="liquid-glass"`, `web/liquid-glass.css`)
+  with optical translucent glass layers, specular edge highlights, concentric
+  radii, floating capsule tab bar & mini-player capsule, spring motion, and full
+  accessibility fallbacks (planned AVPlayer/AVAudioEngine + `AVAudioUnitEQ` backend).
+- **Desktop (Windows / Linux / macOS)** — keeps the existing **Material 3**
+  desktop experience with `libmpv` playback unchanged.
+
+> **Status:** Mobile Port Phase 1 in active development — see the complete
+> 5-phase roadmap in [`docs/MOBILE_PORT_PLAN.md`](docs/MOBILE_PORT_PLAN.md) and
+> desktop caveats in [To be fixed](#to-be-fixed).
 
 ---
 
 ## Table of contents
 
+- [Mobile Port Roadmap](docs/MOBILE_PORT_PLAN.md)
 - [Getting started](#getting-started)
 - [Features](#features)
 - [How it works (the short version)](#how-it-works-the-short-version)
@@ -321,15 +333,16 @@ acceleration gives you trouble by setting `KYUUTUBE_SOFTWARE_RENDER=1`.
 │  ├─ shell.js             App shell: navigation, queue UI, lyrics, settings/history windows
 │  ├─ music.js             Search & browsing UI, player bar
 │  ├─ ui-common.js         Shared helpers (thumbnails, icons, friendly errors)
-│  └─ style.css            Material 3 theme system
-├─ src-tauri/              Desktop app (Tauri): window, commands, login flow
+│  ├─ style.css            Material 3 theme system (Android & Desktop)
+│  └─ liquid-glass.css     Strictly scoped iOS Liquid Glass design system
+├─ src-tauri/              Tauri v2 app shell (desktop + mobile entrypoints)
 ├─ crates/
 │  ├─ youtube-account/     YouTube Music client (search, browse, lyrics, streams, artwork)
-│  ├─ audio-spike/         libmpv audio engine + EQ/FX + verified downloads
+│  ├─ audio-spike/         AudioEngine trait, loopback Range proxy, libmpv backend, downloads
 │  └─ kyuutube-core/       Queue, playlists, history, downloads, sleep timer, settings
 ├─ tools/                  Installer, packaging, benchmarks, perf scripts
 ├─ tests/                  JS UI tests, Python packaging tests
-├─ docs/                   Design & feasibility notes
+├─ docs/                   Port roadmap (`MOBILE_PORT_PLAN.md`), design & bugfix notes
 ├─ PERFORMANCE.md          Measured performance numbers
 └─ TEST_REPORT.md          Test results and verification notes
 ```

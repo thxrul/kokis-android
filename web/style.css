@@ -7619,7 +7619,8 @@ html[data-fullscreen-art="framed"] .sheet-art-focus-btn {
 }
 
 .sheet-focus-zone:hover .sheet-focus-bar,
-.sheet-focus-zone:focus-within .sheet-focus-bar {
+.sheet-focus-zone:focus-within .sheet-focus-bar,
+#now-playing-sheet.lyrics-focus.focus-bar-visible #sheet-focus-bar {
   opacity: 1;
   transform: translate3d(0, 0, 0);
   pointer-events: auto;
@@ -7925,3 +7926,99 @@ body.is-scrolling .app-main {
 .is-scrolling-pane > * {
   pointer-events: none;
 }
+
+/* ============================================================================
+   Mobile Shell (Android Material 3 & iOS Shared Safe-Area Layout)
+   Uses MD3 tokens and shape-corner variables exclusively.
+   Desktop (windows/macos/linux) is completely unaffected.
+   ============================================================================ */
+
+html[data-platform="android"],
+html[data-platform="ios"] {
+  --titlebar-height: 0px;
+}
+
+html[data-platform="android"] #app-titlebar,
+html[data-platform="ios"] #app-titlebar {
+  display: none;
+}
+
+html[data-platform="android"] .top-bar,
+html[data-platform="ios"] .top-bar {
+  padding-top: calc(var(--md-sys-spacing-2) + env(safe-area-inset-top, 0px));
+  padding-left: calc(var(--md-layout-margin) + env(safe-area-inset-left, 0px));
+  padding-right: calc(var(--md-layout-margin) + env(safe-area-inset-right, 0px));
+}
+
+html[data-platform="android"][data-account-verified="true"] .app-main,
+html[data-platform="ios"][data-account-verified="true"] .app-main {
+  padding-top: calc(var(--md-sys-spacing-4) + env(safe-area-inset-top, 0px));
+}
+
+html[data-platform="android"] .app-main,
+html[data-platform="ios"] .app-main {
+  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 180px);
+}
+
+html[data-platform="android"] .app-nav,
+html[data-platform="ios"] .app-nav {
+  height: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(var(--md-sys-spacing-2) + env(safe-area-inset-bottom, 0px));
+}
+
+html[data-platform="android"] #music-player.now-playing-bar,
+html[data-platform="ios"] #music-player.now-playing-bar {
+  bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+}
+
+html[data-platform="android"] .queue-drawer,
+html[data-platform="ios"] .queue-drawer {
+  bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 148px);
+}
+
+html[data-platform="android"] .md3-snackbar,
+html[data-platform="ios"] .md3-snackbar {
+  bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + var(--md-sys-spacing-4));
+}
+
+html[data-platform="android"] #now-playing-sheet.immersive-sheet .sheet-layout,
+html[data-platform="ios"] #now-playing-sheet.immersive-sheet .sheet-layout {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html[data-platform="android"] #now-playing-sheet.immersive-sheet .sheet-close-btn,
+html[data-platform="ios"] #now-playing-sheet.immersive-sheet .sheet-close-btn {
+  top: calc(var(--md-sys-spacing-3) + env(safe-area-inset-top, 0px));
+}
+
+html[data-platform="android"] #now-playing-sheet.lyrics-focus .sheet-focus-zone,
+html[data-platform="ios"] #now-playing-sheet.lyrics-focus .sheet-focus-zone {
+  padding-bottom: calc(var(--md-sys-spacing-4) + env(safe-area-inset-bottom, 0px));
+}
+
+html[data-platform="android"] .nav-btn,
+html[data-platform="android"] .nav-btn-sm,
+html[data-platform="android"] .icon-btn,
+html[data-platform="android"] .icon-only-btn,
+html[data-platform="android"] .queue-icon-btn,
+html[data-platform="android"] .sheet-ctrl-btn,
+html[data-platform="android"] .sheet-util-btn,
+html[data-platform="android"] .sheet-close-btn,
+html[data-platform="android"] .sheet-focus-ctrl,
+html[data-platform="android"] .sheet-focus-play,
+html[data-platform="android"] .chip,
+html[data-platform="android"] .seg-btn,
+html[data-platform="android"] button.outlined,
+html[data-platform="android"] button.tonal,
+html[data-platform="android"] button.danger,
+html[data-platform="android"] .play-pause-btn {
+  min-height: 48px;
+  min-width: 48px;
+}
+
+html[data-platform="android"] .nav-indicator,
+html[data-platform="android"] .nav-btn-sm .nav-indicator {
+  border-radius: var(--md-sys-shape-corner-full);
+}
+

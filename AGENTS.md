@@ -1,12 +1,28 @@
-# kYuutube project instructions
+# Kokis Mobile project instructions
 
-Read `docs/BUGFIX_NOTES.md` before changing code. It records root causes, fixes, and the standing workflow rules.
+Read `docs/BUGFIX_NOTES.md` and `docs/MOBILE_PORT_PLAN.md` before changing code. They record root causes, architecture invariants, fixes, and standing workflow rules.
 
 For every rewrite, bugfix, performance improvement, or new feature:
 
-1. Build the release binaries and stage the standalone files in `builds/` (`kyuutube-desktop-spike.exe`, `kyuutube-audio-spike.exe`, `libmpv-2.dll`, `WebView2Loader.dll`, `SHA256SUMS.txt`).
-2. Build the Windows installer into `releases/` with `tools/build_installer.ps1` (`kYuutube-<version>-windows-x86_64-setup.exe` plus `SHA256SUMS.txt`).
-3. Clean old and unused files every time: remove `target/debug`, `target/tmp`, intermediate `target/release/{deps,build,incremental,.fingerprint,examples}` plus `.rlib`, `.d`, and lock files, while keeping the four runnable release files. Remove temporary scripts and stale build outputs.
-4. Run the performance tests: `tools/run_windows_perf.ps1` (release build, process-tree idle measurement, core microbenchmarks) and `node tools/bench_frontend.mjs` (frontend hot paths). Try to improve measured bottlenecks by at least 3x. Repeat optimization rounds until a metric cannot reasonably improve, then record the measured before/after numbers and the concrete reason each remaining metric cannot reach 3x in `PERFORMANCE.md`.
-5. Run the checks that cover the change: `node --test tests/*.test.mjs`, `python -m unittest discover -s tests -p test_release_provisioning.py`, `cargo test --locked --workspace`, and `cargo clippy --locked --workspace --all-targets -- -D warnings`. Cargo tests need `KYUUTUBE_MPV_LIBRARY="$(pwd -W)/target/release/libmpv-2.dll"` and `KYUUTUBE_NULL_OUTPUT=1`.
-6. Add a detailed change note for the prompt in `docs/BUGFIX_NOTES.md` and at the end of the reply.
+1. **Scope & safety invariants**:
+   - Keep `web/style.css` free of hardcoded hex or `rgb()`/`rgba()` colors outside `--md-*` custom properties and use `var(--md-sys-shape-corner-*)` exclusively for `border-radius`.
+   - Keep `web/liquid-glass.css` strictly scoped under `html[data-design="liquid-glass"]` (including inside `@media` blocks).
+   - Zero inline `<style>`, `<script>`, `style="..."`, or `on*="..."` in HTML; zero `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`document.write` in `web/*.js`.
+   - Never log or expose cookies or signed `googlevideo.com` stream URLs across JS IPC.
+2. **Cross-platform Rust checks**:
+   - Mobile-decoupled audio crate (no `libmpv` / `libloading`):
+     - `cargo check -p kyuutube-audio-spike --no-default-features`
+     - `cargo test -p kyuutube-audio-spike --no-default-features`
+     - `cargo clippy -p kyuutube-audio-spike --no-default-features --lib --tests -- -D warnings`
+   - Full workspace (with desktop `libmpv` runtime and null audio output):
+     - `KYUUTUBE_MPV_LIBRARY=/path/to/libmpv KYUUTUBE_NULL_OUTPUT=1 cargo test --workspace`
+     - `cargo clippy --workspace --all-targets -- -D warnings`
+3. **Frontend & packaging checks**:
+   - `node --test tests/*.test.mjs`
+   - `python3 -m unittest discover -s tests -p test_release_provisioning.py`
+4. **Performance benchmarks**:
+   - Run `node tools/bench_frontend.mjs` for frontend hot-path changes and record significant before/after metrics in `PERFORMANCE.md` when optimizing.
+5. **Cleanup**:
+   - Remove temporary scripts, `__pycache__`, and stale build artifacts before finishing.
+6. **Change log**:
+   - Append a detailed change note for the task in `docs/BUGFIX_NOTES.md` and include a concise summary at the end of the reply.

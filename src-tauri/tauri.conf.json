@@ -1,15 +1,15 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Kokis Player",
+  "productName": "Kokis Mobile",
   "version": "0.0.1",
-  "identifier": "com.thxrul.kyuutube.spike",
+  "identifier": "com.thxrul.kokis.mobile",
   "build": { "frontendDist": "../web" },
   "app": {
     "withGlobalTauri": true,
     "windows": [
       {
         "label": "main",
-        "title": "Kokis Player",
+        "title": "Kokis Mobile",
         "width": 960,
         "height": 680,
         "minWidth": 360,
@@ -19,14 +19,20 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; img-src 'self' data: http://kyuuart.localhost kyuuart: https://lh3.googleusercontent.com https://i.ytimg.com https://is1-ssl.mzstatic.com https://is2-ssl.mzstatic.com https://is3-ssl.mzstatic.com https://is4-ssl.mzstatic.com https://is5-ssl.mzstatic.com https://cdn-images.dzcdn.net https://e-cdns-images.dzcdn.net; media-src https://mvod.itunes.apple.com; connect-src ipc: http://ipc.localhost",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; img-src 'self' data: http://kyuuart.localhost kyuuart://localhost kyuuart: https://lh3.googleusercontent.com https://i.ytimg.com https://is1-ssl.mzstatic.com https://is2-ssl.mzstatic.com https://is3-ssl.mzstatic.com https://is4-ssl.mzstatic.com https://is5-ssl.mzstatic.com https://cdn-images.dzcdn.net https://e-cdns-images.dzcdn.net; media-src https://mvod.itunes.apple.com; connect-src ipc: http://ipc.localhost https://ipc.localhost",
       "capabilities": [
         {
-          "identifier": "main-window",
-          "description": "Main window IPC, event listening, and frameless titlebar drag support",
+          "identifier": "main-core",
+          "description": "Main window IPC and event listening across desktop and mobile",
           "windows": ["main"],
+          "permissions": ["core:default"]
+        },
+        {
+          "identifier": "desktop-window-controls",
+          "description": "Desktop frameless titlebar drag and window controls",
+          "windows": ["main"],
+          "platforms": ["linux", "macOS", "windows"],
           "permissions": [
-            "core:default",
             "core:window:allow-start-dragging",
             "core:window:allow-internal-toggle-maximize",
             "core:window:allow-minimize",

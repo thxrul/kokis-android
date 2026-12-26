@@ -1,13 +1,15 @@
 //! Temporary account-login window only. Cookies remain in Rust and are committed
 //! to the OS keystore only after Music account verification. No site script injection.
-use std::collections::HashSet;
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
-use std::time::Duration;
-use tauri::{webview::PageLoadEvent, Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod desktop {
+    use std::collections::HashSet;
+    use std::path::PathBuf;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    use std::time::Duration;
+    use tauri::{webview::PageLoadEvent, Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
 const MUSIC: &str = "https://music.youtube.com/";
 const YOUTUBE: &str = "https://www.youtube.com/";
@@ -55,7 +57,7 @@ const PRIORITY_SESSION_COOKIES: &[&str] = &[
 /// Persistent DPAPI-encrypted WebView2/WebKit auth profile directory, kept separate
 /// from the main app webview so remote login pages stay isolated and Sign Out can
 /// wipe it cleanly without touching app settings or downloads.
-pub fn login_profile_dir() -> Option<PathBuf> {
+pub(super) fn login_profile_dir() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
         std::env::var_os("LOCALAPPDATA")
@@ -90,11 +92,11 @@ pub fn login_profile_dir() -> Option<PathBuf> {
     }
 }
 
-pub fn has_login_profile() -> bool {
+pub(super) fn has_login_profile() -> bool {
     login_profile_dir().is_some_and(|dir| dir.is_dir())
 }
 
-pub fn clear_login_profile(app: &tauri::AppHandle) {
+pub(super) fn clear_login_profile(app: &tauri::AppHandle) {
     for label in ["music-login", "music-refresh"] {
         if let Some(window) = app.get_webview_window(label) {
             if window.destroy().is_err() {
@@ -294,8 +296,7 @@ fn read_login_cookie_header(window: &tauri::WebviewWindow) -> Result<String, Str
     ))
 }
 
-#[tauri::command]
-pub async fn begin_music_login(app: tauri::AppHandle) -> Result<(), String> {
+pub(super) async fn begin_music_login(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(refresh) = app.get_webview_window("music-refresh") {
         if refresh.destroy().is_err() {
             let _ = refresh.close();
@@ -389,7 +390,7 @@ pub async fn begin_music_login(app: tauri::AppHandle) -> Result<(), String> {
 
 /// Silently loads music.youtube.com in a hidden window backed by the persistent
 /// auth profile so Google can rotate short-lived session cookies without prompting.
-pub async fn refresh_music_session(
+pub(super) async fn refresh_music_session(
     app: &tauri::AppHandle,
     account: &Arc<kyuutube_youtube_account::Account>,
 ) -> Result<(), String> {
@@ -476,8 +477,7 @@ pub async fn refresh_music_session(
     .map_err(|_| "Silent session refresh task failed")?
 }
 
-#[tauri::command]
-pub async fn finish_music_login(
+pub(super) async fn finish_music_login(
     app: tauri::AppHandle,
     account: tauri::State<'_, std::sync::Arc<kyuutube_youtube_account::Account>>,
 ) -> Result<(), String> {
@@ -503,8 +503,7 @@ pub async fn finish_music_login(
     .map_err(|_| "Login task failed")?
 }
 
-#[tauri::command]
-pub async fn cancel_music_login(app: tauri::AppHandle) -> Result<(), String> {
+pub(super) async fn cancel_music_login(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("music-login") {
         if window.destroy().is_err() {
             window.close().map_err(|_| "Could not close login")?;
@@ -671,4 +670,102 @@ mod tests {
             ("LOGIN_INFO", ""),
         ]));
     }
+}
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+const MOBILE_LOGIN_STUB_ERR: &str = "In-app mobile login sheet is wired in Phase 3";
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[allow(dead_code)]
+pub fn login_profile_dir() -> Option<std::path::PathBuf> {
+    desktop::login_profile_dir()
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[allow(dead_code)]
+pub fn login_profile_dir() -> Option<std::path::PathBuf> {
+    None
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn has_login_profile() -> bool {
+    desktop::has_login_profile()
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn has_login_profile() -> bool {
+    false
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn clear_login_profile(app: &tauri::AppHandle) {
+    desktop::clear_login_profile(app)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn clear_login_profile(app: &tauri::AppHandle) {
+    let _ = app;
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn begin_music_login(app: tauri::AppHandle) -> Result<(), String> {
+    desktop::begin_music_login(app).await
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn begin_music_login(app: tauri::AppHandle) -> Result<(), String> {
+    let _ = app;
+    Err(MOBILE_LOGIN_STUB_ERR.into())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub async fn refresh_music_session(
+    app: &tauri::AppHandle,
+    account: &std::sync::Arc<kyuutube_youtube_account::Account>,
+) -> Result<(), String> {
+    desktop::refresh_music_session(app, account).await
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub async fn refresh_music_session(
+    app: &tauri::AppHandle,
+    account: &std::sync::Arc<kyuutube_youtube_account::Account>,
+) -> Result<(), String> {
+    let _ = (app, account);
+    Err(MOBILE_LOGIN_STUB_ERR.into())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn finish_music_login(
+    app: tauri::AppHandle,
+    account: tauri::State<'_, std::sync::Arc<kyuutube_youtube_account::Account>>,
+) -> Result<(), String> {
+    desktop::finish_music_login(app, account).await
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn finish_music_login(
+    app: tauri::AppHandle,
+    account: tauri::State<'_, std::sync::Arc<kyuutube_youtube_account::Account>>,
+) -> Result<(), String> {
+    let _ = (app, account);
+    Err(MOBILE_LOGIN_STUB_ERR.into())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn cancel_music_login(app: tauri::AppHandle) -> Result<(), String> {
+    desktop::cancel_music_login(app).await
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn cancel_music_login(app: tauri::AppHandle) -> Result<(), String> {
+    let _ = app;
+    Err(MOBILE_LOGIN_STUB_ERR.into())
 }

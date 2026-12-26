@@ -34,6 +34,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 const SCOPE: &str = "https://www.googleapis.com/auth/youtube.readonly";
 const MAX_BODY: u64 = 16 * 1024 * 1024;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const STORE_SERVICE: &str = "com.thxrul.kyuutube.google-desktop";
 const ACCOUNT_VERIFY_TTL: Duration = Duration::from_secs(300);
 
@@ -63,13 +64,16 @@ pub trait SecretStore: Send + Sync {
     fn write(&self, name: &str, value: &str) -> Result<(), String>;
     fn delete(&self, name: &str) -> Result<(), String>;
 }
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub struct OsStore;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl OsStore {
     fn entry(name: &str) -> Result<keyring::Entry, String> {
         keyring::Entry::new(STORE_SERVICE, name)
             .map_err(|_| "OS credential store unavailable".into())
     }
 }
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl SecretStore for OsStore {
     fn read(&self, name: &str) -> Result<Option<Zeroizing<String>>, String> {
         match Self::entry(name)?.get_password() {
@@ -88,6 +92,21 @@ impl SecretStore for OsStore {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(_) => Err("Could not remove credentials from the OS store".into()),
         }
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub struct MobilePlaceholderStore;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+impl SecretStore for MobilePlaceholderStore {
+    fn read(&self, _name: &str) -> Result<Option<Zeroizing<String>>, String> {
+        Err("Native mobile credential store is not configured yet (Phase 3 plugin)".into())
+    }
+    fn write(&self, _name: &str, _value: &str) -> Result<(), String> {
+        Err("Native mobile credential store is not configured yet (Phase 3 plugin)".into())
+    }
+    fn delete(&self, _name: &str) -> Result<(), String> {
+        Err("Native mobile credential store is not configured yet (Phase 3 plugin)".into())
     }
 }
 
@@ -659,6 +678,15 @@ fn constant_time_equal(a: &str, b: &str) -> bool {
         == 0
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn open_browser(url: &str) -> Result<(), String> {
+    webbrowser::open(url).map_err(|_| "Could not open the system browser".into())
+}
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn open_browser(_url: &str) -> Result<(), String> {
+    Err("System browser OAuth is not available on mobile; use in-app login".into())
+}
+
 const VISITOR_DATA_TTL: Duration = Duration::from_secs(25 * 60);
 
 pub struct Account {
@@ -675,14 +703,20 @@ pub struct Account {
 }
 impl Account {
     pub fn new(app_client: Option<ClientConfig>) -> Result<Self, String> {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let store: Box<dyn SecretStore> = Box::new(OsStore);
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let store: Box<dyn SecretStore> = Box::new(MobilePlaceholderStore);
+        Self::with_store(app_client, store)
+    }
+    pub fn with_store(
+        app_client: Option<ClientConfig>,
+        store: Box<dyn SecretStore>,
+    ) -> Result<Self, String> {
         if let Some(config) = &app_client {
             config.validate()?;
         }
-        Ok(Self::with(
-            app_client,
-            Box::new(OsStore),
-            Box::new(GoogleHttp::new()?),
-        ))
+        Ok(Self::with(app_client, store, Box::new(GoogleHttp::new()?)))
     }
     fn with(
         app_client: Option<ClientConfig>,
@@ -827,9 +861,11 @@ impl Account {
         self.cancelled.store(false, Ordering::SeqCst);
         self.prepare_client()?;
         let config = self.config()?;
+        if cfg!(any(target_os = "android", target_os = "ios")) {
+            return Err("System browser OAuth is not available on mobile; use in-app login".into());
+        }
         let attempt = Attempt::new(config)?;
-        webbrowser::open(attempt.authorize.as_str())
-            .map_err(|_| "Could not open the system browser")?;
+        open_browser(attempt.authorize.as_str())?;
         let code = attempt.wait(&self.cancelled, Duration::from_secs(300))?;
         let response = self.http.form(
             "token",
@@ -2659,5 +2695,24 @@ mod tests {
             account.rate_music_track("abcdefghijk".into(), false).unwrap_err(),
             "Sign in to YouTube Music to like tracks"
         );
+    }
+
+    #[test]
+    fn with_store_accepts_custom_store_and_validates_client_config() {
+        let store = Arc::new(MemoryStore::default());
+        let guest_account = Account::with_store(None, Box::new(store.clone())).unwrap();
+        let guest_status = guest_account.status().unwrap();
+        assert!(!guest_status.available && !guest_status.has_session);
+
+        let configured_account =
+            Account::with_store(Some(config()), Box::new(store.clone())).unwrap();
+        let configured_status = configured_account.status().unwrap();
+        assert!(configured_status.available && !configured_status.has_session);
+
+        let invalid = ClientConfig {
+            client_id: "invalid".into(),
+            client_secret: "invalid".into(),
+        };
+        assert!(Account::with_store(Some(invalid), Box::new(store)).is_err());
     }
 }

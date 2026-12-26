@@ -4175,7 +4175,10 @@
   function setSheetLyricsFocus(force) {
     const dialog = $('now-playing-sheet');
     sheetLyricsFocus = typeof force === 'boolean' ? force : !sheetLyricsFocus;
-    if (dialog) setElementClass(dialog, 'lyrics-focus', sheetLyricsFocus);
+    if (dialog) {
+      setElementClass(dialog, 'lyrics-focus', sheetLyricsFocus);
+      if (!sheetLyricsFocus) setElementClass(dialog, 'focus-bar-visible', false);
+    }
     const artBtn = $('sheet-art-focus');
     if (artBtn) artBtn.setAttribute?.('aria-pressed', String(sheetLyricsFocus));
     if (sheetLyricsFocus) {
@@ -4331,6 +4334,7 @@
     if (sheetCoverFullscreen) setSheetCoverFullscreen(false);
     const dialog = $('now-playing-sheet');
     if (!dialog) return;
+    setElementClass(dialog, 'focus-bar-visible', false);
     const menu = $('track-context-menu');
     if (menu && menu.parentNode === dialog) {
       closeTrackContextMenu();
@@ -5407,6 +5411,34 @@
     if (focusPrev) focusPrev.onclick = () => stepQueue('prev');
     const focusNext = $('sheet-focus-next');
     if (focusNext) focusNext.onclick = () => stepQueue('next');
+    const isInteractiveLyricsTarget = (target) => {
+      let node = target;
+      while (node) {
+        const tag = String(node.tagName || '').toUpperCase();
+        if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
+          return true;
+        }
+        const role = typeof node.getAttribute === 'function' ? node.getAttribute('role') : '';
+        if (role === 'button' || role === 'link') return true;
+        if (node.id === 'sheet-focus-bar' || node.id === 'sheet-focus-art' || node.id === 'sheet-close') {
+          return true;
+        }
+        node = node.parentNode || null;
+      }
+      return false;
+    };
+    const sheetLyricsPane = $('sheet-lyrics-pane');
+    if (sheetLyricsPane && typeof sheetLyricsPane.addEventListener === 'function') {
+      sheetLyricsPane.addEventListener('click', (event) => {
+        if (!sheetLyricsFocus) return;
+        const target = event && event.target;
+        if (isInteractiveLyricsTarget(target)) return;
+        const dialog = $('now-playing-sheet');
+        if (!dialog) return;
+        const nextVisible = !dialog.classList?.contains?.('focus-bar-visible');
+        setElementClass(dialog, 'focus-bar-visible', nextVisible);
+      });
+    }
     const sheetNext = $('sheet-next');
     if (sheetNext) sheetNext.onclick = () => stepQueue('next');
     const sheetRep = $('sheet-repeat');
@@ -6170,6 +6202,51 @@
     }
   }
 
+  const VALID_DESIGNS = new Set(['material3', 'liquid-glass']);
+  const DESIGN_OVERRIDE_KEY = 'kokis.designOverride';
+
+  function normalizePlatformOs(rawOs) {
+    const os = String(rawOs || '').trim().toLowerCase();
+    if (os === 'ios' || os === 'ipados') return 'ios';
+    if (os === 'android') return 'android';
+    if (os === 'windows' || os === 'macos' || os === 'linux') return os;
+    return 'desktop';
+  }
+
+  function applyPlatformDesign(info) {
+    const os = normalizePlatformOs(info && info.os);
+    const docEl = document.documentElement;
+    if (docEl && docEl.dataset) docEl.dataset.platform = os;
+    docEl?.setAttribute?.('data-platform', os);
+
+    let override = '';
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const stored = String(localStorage.getItem(DESIGN_OVERRIDE_KEY) || '').trim().toLowerCase();
+        if (VALID_DESIGNS.has(stored)) override = stored;
+      }
+    } catch (_) { /* Storage unavailable. */ }
+
+    const rawDefault = info && typeof info.default_design === 'string'
+      ? info.default_design.trim().toLowerCase()
+      : '';
+    const fallbackDesign = os === 'ios' ? 'liquid-glass' : 'material3';
+    const design = override || (VALID_DESIGNS.has(rawDefault) ? rawDefault : fallbackDesign);
+
+    if (docEl && docEl.dataset) docEl.dataset.design = design;
+    docEl?.setAttribute?.('data-design', design);
+    return { platform: os, design };
+  }
+
+  async function detectPlatformDesign() {
+    try {
+      const info = await invoke('get_platform_info');
+      return applyPlatformDesign(info);
+    } catch (_) {
+      return applyPlatformDesign({ os: 'desktop', default_design: 'material3' });
+    }
+  }
+
   window.__KYUUTUBE_NOTIFY__ = showSnackbar;
   window.__KYUUTUBE_CONTEXT_MENU__ = { open: openTrackContextMenu, close: closeTrackContextMenu };
 
@@ -6214,10 +6291,12 @@
     isSheetLyricsFocus: () => sheetLyricsFocus,
     setSheetCoverFullscreen,
     isSheetCoverFullscreen: () => sheetCoverFullscreen,
+    applyPlatformDesign,
     getSettings: () => settingsState,
   };
 
   restoreCachedTheme();
+  detectPlatformDesign();
   loadLikedTrackIds();
   bindEvents();
   initShiftSliderSnapping();

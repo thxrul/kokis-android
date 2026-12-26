@@ -1,13 +1,20 @@
 //! Native audio engine. Network input is restricted to expiring Google media leases.
+pub mod proxy;
+pub use proxy::{LoopbackStreamProxy, ProxiedStream};
+
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 use libloading::Library;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 use std::{
     ffi::{c_char, c_int, c_void, CStr, CString},
+    ptr::NonNull,
+};
+use std::{
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
-    ptr::NonNull,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
@@ -15,14 +22,22 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 type Create = unsafe extern "C" fn() -> *mut c_void;
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 type Initialize = unsafe extern "C" fn(*mut c_void) -> c_int;
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 type OptionString = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> c_int;
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 type Command = unsafe extern "C" fn(*mut c_void, *const *const c_char) -> c_int;
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 type GetProperty = unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut c_void) -> c_int;
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 type Destroy = unsafe extern "C" fn(*mut c_void);
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 type ErrorString = unsafe extern "C" fn(c_int) -> *const c_char;
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 #[repr(C)]
 struct MpvStreamCbInfo {
     cookie: *mut c_void,
@@ -33,14 +48,40 @@ struct MpvStreamCbInfo {
     cancel_fn: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 type StreamCbOpenRoFn =
     unsafe extern "C" fn(*mut c_void, *mut c_char, *mut MpvStreamCbInfo) -> c_int;
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 type StreamCbAddRo =
     unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_void, StreamCbOpenRoFn) -> c_int;
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 const MPV_ERROR_UNSUPPORTED: i64 = -12;
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 const MPV_ERROR_LOADING_FAILED: c_int = -13;
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 const MPV_ERROR_GENERIC: i64 = -14;
+
+/// Backend-agnostic audio playback contract implemented by desktop `Player` (libmpv)
+/// and mobile native audio bridges (Media3/ExoPlayer, AVPlayer).
+pub trait AudioEngine: Send + Sync {
+    fn load_file(&self, path: &Path) -> Result<(), String>;
+    fn load_stream_with_options(
+        &self,
+        media: &RemoteMedia,
+        refresh: Option<StreamRefreshFn>,
+        cache_target: Option<StreamCacheTarget>,
+    ) -> Result<(), String>;
+    fn stop(&self) -> Result<(), String>;
+    fn pause(&self, paused: bool) -> Result<(), String>;
+    fn set_mute(&self, muted: bool) -> Result<(), String>;
+    fn set_gapless(&self, enabled: bool) -> Result<(), String>;
+    fn set_speed(&self, tempo: f64) -> Result<(), String>;
+    fn apply_fx(&self, fx: &AudioFxConfig) -> Result<(), String>;
+    fn seek(&self, seconds: f64) -> Result<(), String>;
+    fn volume(&self, value: f64) -> Result<(), String>;
+    fn snapshot(&self) -> Snapshot;
+}
 const STREAM_INITIAL_CHUNK_BYTES: u64 = 512 * 1024;
 const STREAM_CHUNK_BYTES: u64 = 2 * 1024 * 1024;
 const DOWNLOAD_CHUNK_BYTES: u64 = 2 * 1024 * 1024;
@@ -399,7 +440,7 @@ fn sanitize_user_agent(raw: Option<String>) -> Option<String> {
     Some(trimmed.to_owned())
 }
 
-fn build_google_media_client(timeout: Duration) -> Result<reqwest::blocking::Client, String> {
+pub(crate) fn build_google_media_client(timeout: Duration) -> Result<reqwest::blocking::Client, String> {
     let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() >= 3 {
             return attempt.stop();
@@ -496,10 +537,42 @@ impl RemoteMedia {
         self.content_length
     }
 
-    fn usable(&self) -> bool {
+    pub(crate) fn usable(&self) -> bool {
         self.expires_at
             .duration_since(SystemTime::now())
             .is_ok_and(|time| time > Duration::from_secs(5))
+    }
+
+    pub(crate) fn active_stream(
+        &self,
+        refresh: Option<StreamRefreshFn>,
+        error_sink: Option<Arc<Mutex<Option<String>>>>,
+        cache_target: Option<StreamCacheTarget>,
+    ) -> ActiveStream {
+        ActiveStream {
+            source: self.source.clone(),
+            user_agent: self.user_agent.clone(),
+            content_length: self.content_length,
+            expires_at: self.expires_at,
+            refresh,
+            error_sink,
+            cache_target,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_raw_parts(
+        source: String,
+        expires_at: SystemTime,
+        user_agent: Option<String>,
+        content_length: Option<u64>,
+    ) -> Self {
+        Self {
+            source: zeroize::Zeroizing::new(source),
+            expires_at,
+            user_agent,
+            content_length,
+        }
     }
 
     /// Streams the expiring Google media lease directly to `target_path` with a strict
@@ -707,21 +780,21 @@ fn download_url_with_progress_and_refresh<F: FnMut(u64, Option<u64>)>(
     )
 }
 
-struct ActiveStream {
-    source: zeroize::Zeroizing<String>,
-    user_agent: Option<String>,
-    content_length: Option<u64>,
-    expires_at: SystemTime,
-    refresh: Option<StreamRefreshFn>,
-    error_sink: Option<Arc<Mutex<Option<String>>>>,
-    cache_target: Option<StreamCacheTarget>,
+pub(crate) struct ActiveStream {
+    pub(crate) source: zeroize::Zeroizing<String>,
+    pub(crate) user_agent: Option<String>,
+    pub(crate) content_length: Option<u64>,
+    pub(crate) expires_at: SystemTime,
+    pub(crate) refresh: Option<StreamRefreshFn>,
+    pub(crate) error_sink: Option<Arc<Mutex<Option<String>>>>,
+    pub(crate) cache_target: Option<StreamCacheTarget>,
 }
 
 /// Sequentially tees chunks read from byte 0 to clean EOF directly into a temp file
 /// and atomically promotes it to the playback cache on EOF. Aborts cleanly without
 /// leaving partial files if the reader seeks past written bytes, exceeds `max_bytes`,
 /// or closes before reaching EOF.
-struct TeeCacheWriter {
+pub(crate) struct TeeCacheWriter {
     target_path: PathBuf,
     tmp_path: PathBuf,
     file: Option<File>,
@@ -730,10 +803,11 @@ struct TeeCacheWriter {
     on_complete: StreamCacheCompleteFn,
     committed: bool,
     aborted: bool,
+    permanently_cancelled: bool,
 }
 
 impl TeeCacheWriter {
-    fn new(target: StreamCacheTarget) -> Option<Self> {
+    pub(crate) fn new(target: StreamCacheTarget) -> Option<Self> {
         if target.max_bytes == 0 || target.max_bytes > MAX_DOWNLOAD_BYTES_HARD_CAP {
             return None;
         }
@@ -751,17 +825,23 @@ impl TeeCacheWriter {
             on_complete: target.on_complete,
             committed: false,
             aborted: false,
+            permanently_cancelled: false,
         })
     }
 
-    fn abort(&mut self) {
+    pub(crate) fn abort(&mut self) {
         self.aborted = true;
         self.file = None;
         let _ = fs::remove_file(&self.tmp_path);
     }
 
-    fn reset(&mut self) {
-        if self.committed {
+    pub(crate) fn cancel(&mut self) {
+        self.permanently_cancelled = true;
+        self.abort();
+    }
+
+    pub(crate) fn reset(&mut self) {
+        if self.committed || self.permanently_cancelled {
             return;
         }
         self.file = None;
@@ -770,7 +850,7 @@ impl TeeCacheWriter {
         self.aborted = false;
     }
 
-    fn record_chunk(&mut self, chunk_start: u64, data: &[u8]) {
+    pub(crate) fn record_chunk(&mut self, chunk_start: u64, data: &[u8]) {
         if self.aborted || self.committed || data.is_empty() {
             return;
         }
@@ -815,7 +895,7 @@ impl TeeCacheWriter {
         self.written_up_to = next_written;
     }
 
-    fn finish_if_complete(&mut self, total_size: Option<u64>, eof: bool) {
+    pub(crate) fn finish_if_complete(&mut self, total_size: Option<u64>, eof: bool) {
         if self.aborted || self.committed || self.written_up_to == 0 {
             return;
         }
@@ -853,31 +933,32 @@ impl Drop for TeeCacheWriter {
     }
 }
 
-/// Bounded HTTP Range reader backed by `reqwest` (OS native TLS + googlevideo redirect check).
-/// Fetches `Range: bytes=start-end` chunks (falling back to googlevideo's `&range=start-end`
-/// query parameter when a lease rejects `Range` headers with HTTP 403), retries transient
-/// network/5xx errors, rotates across up to 4 InnerTube client leases on HTTP 403/expiry,
-/// and optionally tees sequentially streamed tracks into the local playback cache.
-struct ChunkedRangeReader {
+/// Bounded HTTP Range reader backed by `reqwest` (OS native TLS on desktop, rustls on mobile,
+/// plus googlevideo redirect check). Fetches `Range: bytes=start-end` chunks (falling back to
+/// googlevideo's `&range=start-end` query parameter when a lease rejects `Range` headers with
+/// HTTP 403), retries transient network/5xx errors, rotates across up to 4 InnerTube client
+/// leases on HTTP 403/expiry, and optionally tees sequentially streamed tracks into the local
+/// playback cache.
+pub(crate) struct ChunkedRangeReader {
     client: reqwest::blocking::Client,
-    source: zeroize::Zeroizing<String>,
-    user_agent: Option<String>,
-    expires_at: SystemTime,
+    pub(crate) source: zeroize::Zeroizing<String>,
+    pub(crate) user_agent: Option<String>,
+    pub(crate) expires_at: SystemTime,
     pos: u64,
-    total_size: Option<u64>,
-    buf: Vec<u8>,
+    pub(crate) total_size: Option<u64>,
+    pub(crate) buf: Vec<u8>,
     buf_start: u64,
     chunk_bytes: u64,
-    use_range_query: bool,
-    cancelled: AtomicBool,
-    refresh: Option<StreamRefreshFn>,
-    error_sink: Option<Arc<Mutex<Option<String>>>>,
-    refresh_count: usize,
-    cache_tee: Option<TeeCacheWriter>,
+    pub(crate) use_range_query: bool,
+    cancelled: Arc<AtomicBool>,
+    pub(crate) refresh: Option<StreamRefreshFn>,
+    pub(crate) error_sink: Option<Arc<Mutex<Option<String>>>>,
+    pub(crate) refresh_count: usize,
+    pub(crate) cache_tee: Option<Arc<Mutex<TeeCacheWriter>>>,
 }
 
 impl ChunkedRangeReader {
-    fn new(
+    pub(crate) fn new(
         client: reqwest::blocking::Client,
         source: zeroize::Zeroizing<String>,
         user_agent: Option<String>,
@@ -894,7 +975,7 @@ impl ChunkedRangeReader {
         )
     }
 
-    fn with_chunk_bytes(
+    pub(crate) fn with_chunk_bytes(
         client: reqwest::blocking::Client,
         source: zeroize::Zeroizing<String>,
         user_agent: Option<String>,
@@ -913,11 +994,30 @@ impl ChunkedRangeReader {
             buf_start: 0,
             chunk_bytes: chunk_bytes.max(1024),
             use_range_query: false,
-            cancelled: AtomicBool::new(false),
+            cancelled: Arc::new(AtomicBool::new(false)),
             refresh: None,
             error_sink: None,
             refresh_count: 0,
             cache_tee: None,
+        }
+    }
+
+    pub(crate) fn set_cancel_flag(&mut self, cancelled: Arc<AtomicBool>) {
+        self.cancelled = cancelled;
+    }
+
+    pub(crate) fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn finish_cache_on_eof(&mut self) {
+        if self.is_cancelled() {
+            return;
+        }
+        if let Some(tee) = &self.cache_tee {
+            if let Ok(mut guard) = tee.lock() {
+                guard.finish_if_complete(self.total_size, true);
+            }
         }
     }
 
@@ -947,20 +1047,27 @@ impl ChunkedRangeReader {
             }
             self.refresh_count += 1;
             if let Ok(fresh) = refresh_fn() {
+                if self.cancelled.load(Ordering::SeqCst) {
+                    return false;
+                }
                 self.source = fresh.source;
                 self.user_agent = fresh.user_agent;
                 self.expires_at = fresh.expires_at;
                 if start == 0 {
                     self.total_size = fresh.content_length;
-                    if let Some(tee) = &mut self.cache_tee {
-                        tee.reset();
+                    if let Some(tee) = &self.cache_tee {
+                        if let Ok(mut guard) = tee.lock() {
+                            guard.reset();
+                        }
                     }
                 } else {
                     if let (Some(old_len), Some(new_len)) = (self.total_size, fresh.content_length)
                     {
                         if old_len != new_len {
-                            if let Some(tee) = &mut self.cache_tee {
-                                tee.abort();
+                            if let Some(tee) = &self.cache_tee {
+                                if let Ok(mut guard) = tee.lock() {
+                                    guard.abort();
+                                }
                             }
                         }
                     } else if self.total_size.is_none() {
@@ -974,7 +1081,8 @@ impl ChunkedRangeReader {
         false
     }
 
-    fn cancel(&self) {
+    #[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
+    pub(crate) fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
     }
 
@@ -1020,7 +1128,7 @@ impl ChunkedRangeReader {
         matches!(status, 429 | 500 | 502 | 503 | 504)
     }
 
-    fn fetch_chunk(&mut self, start: u64) -> Result<usize, String> {
+    pub(crate) fn fetch_chunk(&mut self, start: u64) -> Result<usize, String> {
         if self.cancelled.load(Ordering::SeqCst) {
             return Err("Stream cancelled".into());
         }
@@ -1028,8 +1136,10 @@ impl ChunkedRangeReader {
             if start >= total {
                 self.buf.clear();
                 self.buf_start = start;
-                if let Some(tee) = &mut self.cache_tee {
-                    tee.finish_if_complete(self.total_size, true);
+                if let Some(tee) = &self.cache_tee {
+                    if let Ok(mut guard) = tee.lock() {
+                        guard.finish_if_complete(self.total_size, true);
+                    }
                 }
                 return Ok(0);
             }
@@ -1118,8 +1228,10 @@ impl ChunkedRangeReader {
             if status == 416 {
                 self.buf.clear();
                 self.buf_start = start;
-                if let Some(tee) = &mut self.cache_tee {
-                    tee.finish_if_complete(self.total_size, true);
+                if let Some(tee) = &self.cache_tee {
+                    if let Ok(mut guard) = tee.lock() {
+                        guard.finish_if_complete(self.total_size, true);
+                    }
                 }
                 return Ok(0);
             }
@@ -1190,9 +1302,13 @@ impl ChunkedRangeReader {
                 start
             };
             self.buf = data;
-            if let Some(tee) = &mut self.cache_tee {
-                tee.record_chunk(self.buf_start, &self.buf);
-                tee.finish_if_complete(self.total_size, false);
+            if let Some(tee) = &self.cache_tee {
+                if !self.cancelled.load(Ordering::SeqCst) {
+                    if let Ok(mut guard) = tee.lock() {
+                        guard.record_chunk(self.buf_start, &self.buf);
+                        guard.finish_if_complete(self.total_size, false);
+                    }
+                }
             }
             return Ok(self.buf.len());
         }
@@ -1200,7 +1316,7 @@ impl ChunkedRangeReader {
         Err(last_err)
     }
 
-    fn read_bytes(&mut self, dst: &mut [u8]) -> Result<usize, String> {
+    pub(crate) fn read_bytes(&mut self, dst: &mut [u8]) -> Result<usize, String> {
         if dst.is_empty() || self.cancelled.load(Ordering::SeqCst) {
             return Ok(0);
         }
@@ -1231,7 +1347,7 @@ impl ChunkedRangeReader {
         Ok(n)
     }
 
-    fn seek_to(&mut self, offset: u64) -> u64 {
+    pub(crate) fn seek_to(&mut self, offset: u64) -> u64 {
         self.pos = match self.total_size {
             Some(total) => offset.min(total),
             None => offset,
@@ -1247,6 +1363,7 @@ impl Read for ChunkedRangeReader {
     }
 }
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 unsafe extern "C" fn mpv_stream_open(
     user_data: *mut c_void,
     _uri: *mut c_char,
@@ -1285,7 +1402,10 @@ unsafe extern "C" fn mpv_stream_open(
     ));
     reader.refresh = active.refresh;
     reader.error_sink = active.error_sink;
-    reader.cache_tee = active.cache_target.and_then(TeeCacheWriter::new);
+    reader.cache_tee = active
+        .cache_target
+        .and_then(TeeCacheWriter::new)
+        .map(|tee| Arc::new(Mutex::new(tee)));
     // Prefetch chunk 0 so libmpv immediately gets HTTP status & exact total_size.
     if reader.fetch_chunk(0).is_err() {
         return MPV_ERROR_LOADING_FAILED;
@@ -1300,6 +1420,7 @@ unsafe extern "C" fn mpv_stream_open(
     0
 }
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 unsafe extern "C" fn mpv_stream_read(cookie: *mut c_void, buf: *mut c_char, nbytes: usize) -> i64 {
     if cookie.is_null() || buf.is_null() {
         return -1;
@@ -1312,6 +1433,7 @@ unsafe extern "C" fn mpv_stream_read(cookie: *mut c_void, buf: *mut c_char, nbyt
     }
 }
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 unsafe extern "C" fn mpv_stream_seek(cookie: *mut c_void, offset: i64) -> i64 {
     if cookie.is_null() || offset < 0 {
         return MPV_ERROR_GENERIC;
@@ -1320,6 +1442,7 @@ unsafe extern "C" fn mpv_stream_seek(cookie: *mut c_void, offset: i64) -> i64 {
     reader.seek_to(offset as u64) as i64
 }
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 unsafe extern "C" fn mpv_stream_size(cookie: *mut c_void) -> i64 {
     if cookie.is_null() {
         return MPV_ERROR_UNSUPPORTED;
@@ -1331,6 +1454,7 @@ unsafe extern "C" fn mpv_stream_size(cookie: *mut c_void) -> i64 {
         .unwrap_or(MPV_ERROR_UNSUPPORTED)
 }
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 unsafe extern "C" fn mpv_stream_cancel(cookie: *mut c_void) {
     if !cookie.is_null() {
         let reader = &*(cookie as *const ChunkedRangeReader);
@@ -1338,6 +1462,7 @@ unsafe extern "C" fn mpv_stream_cancel(cookie: *mut c_void) {
     }
 }
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 unsafe extern "C" fn mpv_stream_close(cookie: *mut c_void) {
     if !cookie.is_null() {
         drop(Box::from_raw(cookie as *mut ChunkedRangeReader));
@@ -1470,6 +1595,7 @@ fn write_bounded_stream_with_progress<R: Read, F: FnMut(u64, Option<u64>)>(
     write_result
 }
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 pub struct Player {
     handle: NonNull<c_void>,
     option: OptionString,
@@ -1487,7 +1613,12 @@ pub struct Player {
 
 // libmpv's client API is thread-safe. The desktop also serializes every access
 // through a Mutex. This wrapper exposes neither callbacks nor the render API.
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 unsafe impl Send for Player {}
+// All libmpv calls are synchronized inside libmpv, stream_slot is guarded by a
+// Mutex, stream_error by Arc<Mutex<_>>, and stream_seq is atomic.
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
+unsafe impl Sync for Player {}
 
 pub fn local_media(path: &Path) -> Result<PathBuf, String> {
     let resolved = path
@@ -1507,12 +1638,14 @@ pub fn local_media(path: &Path) -> Result<PathBuf, String> {
     Ok(resolved)
 }
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 fn push_unique_absolute(paths: &mut Vec<PathBuf>, candidate: PathBuf) {
     if candidate.is_absolute() && !paths.contains(&candidate) {
         paths.push(candidate);
     }
 }
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 pub fn library_paths() -> Vec<PathBuf> {
     if let Some(path) = std::env::var_os("KYUUTUBE_MPV_LIBRARY") {
         let path = PathBuf::from(path);
@@ -1598,6 +1731,7 @@ pub fn library_paths() -> Vec<PathBuf> {
     paths
 }
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 pub fn mpv_runtime_status() -> MpvRuntimeStatus {
     let candidates = library_paths();
     let searched_paths: Vec<String> = candidates
@@ -1634,6 +1768,17 @@ pub fn mpv_runtime_status() -> MpvRuntimeStatus {
     }
 }
 
+#[cfg(not(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios")))))]
+pub fn mpv_runtime_status() -> MpvRuntimeStatus {
+    MpvRuntimeStatus {
+        available: false,
+        resolved_path: None,
+        searched_paths: Vec::new(),
+        message: "libmpv backend is disabled; native mobile playback proxy is used.".into(),
+    }
+}
+
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 impl Player {
     pub fn new(null_output: bool) -> Result<Self, String> {
         let library = library_paths()
@@ -1914,6 +2059,59 @@ impl Player {
     }
 }
 
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
+impl AudioEngine for Player {
+    fn load_file(&self, path: &Path) -> Result<(), String> {
+        self.load(path)
+    }
+
+    fn load_stream_with_options(
+        &self,
+        media: &RemoteMedia,
+        refresh: Option<StreamRefreshFn>,
+        cache_target: Option<StreamCacheTarget>,
+    ) -> Result<(), String> {
+        Player::load_stream_with_options(self, media, refresh, cache_target)
+    }
+
+    fn stop(&self) -> Result<(), String> {
+        Player::stop(self)
+    }
+
+    fn pause(&self, paused: bool) -> Result<(), String> {
+        Player::pause(self, paused)
+    }
+
+    fn set_mute(&self, muted: bool) -> Result<(), String> {
+        Player::set_mute(self, muted)
+    }
+
+    fn set_gapless(&self, enabled: bool) -> Result<(), String> {
+        Player::set_gapless(self, enabled)
+    }
+
+    fn set_speed(&self, tempo: f64) -> Result<(), String> {
+        Player::set_speed(self, tempo)
+    }
+
+    fn apply_fx(&self, fx: &AudioFxConfig) -> Result<(), String> {
+        Player::apply_fx(self, fx)
+    }
+
+    fn seek(&self, seconds: f64) -> Result<(), String> {
+        Player::seek(self, seconds)
+    }
+
+    fn volume(&self, value: f64) -> Result<(), String> {
+        Player::volume(self, value)
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Player::snapshot(self)
+    }
+}
+
+#[cfg(all(feature = "mpv-backend", not(any(target_os = "android", target_os = "ios"))))]
 impl Drop for Player {
     fn drop(&mut self) {
         unsafe {

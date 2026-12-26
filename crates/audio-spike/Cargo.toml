@@ -4,11 +4,31 @@ version = "0.0.1"
 edition = "2021"
 publish = false
 
+[features]
+default = ["mpv-backend"]
+mpv-backend = ["dep:libloading"]
+
 [dependencies]
-libloading = "0.8.9"
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "native-tls"] }
+getrandom = "0.3"
+libloading = { version = "0.8.9", optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"
 url = "2"
 zeroize = "1"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "native-tls"] }
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
+
+[[bin]]
+name = "kyuutube-audio-spike"
+path = "src/main.rs"
+required-features = ["mpv-backend"]
+
+[[test]]
+name = "native"
+path = "tests/native.rs"
+required-features = ["mpv-backend"]

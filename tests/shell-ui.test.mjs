@@ -2748,3 +2748,118 @@ test('modal-open toggles on Settings/History dialogs, pauses animated cover, and
   assert.equal(ui.get('sheet-time').textContent, '0:12');
   assert.equal(ui.get('sheet-duration').textContent, '3:00');
 });
+
+test('Phase 1 platform design detection, design override, and WKWebView vs WebView2/Android cachedArtSrc URLs', async () => {
+  const ui = createHarness({
+    get_platform_info: { os: 'ios', is_mobile: true, default_design: 'liquid-glass', audio_backend: 'avplayer-proxy' },
+  });
+  await tick();
+  assert.equal(ui.doc.documentElement.dataset.platform, 'ios');
+  assert.equal(ui.doc.documentElement.dataset.design, 'liquid-glass');
+
+  const shell = ui.win.__KYUUTUBE_SHELL__;
+  const androidRes = shell.applyPlatformDesign({ os: 'android', default_design: 'material3' });
+  assert.equal(androidRes.platform, 'android');
+  assert.equal(androidRes.design, 'material3');
+  assert.equal(ui.doc.documentElement.dataset.platform, 'android');
+  assert.equal(ui.doc.documentElement.dataset.design, 'material3');
+
+  const iosRes = shell.applyPlatformDesign({ os: 'ios', default_design: 'liquid-glass' });
+  assert.equal(iosRes.platform, 'ios');
+  assert.equal(iosRes.design, 'liquid-glass');
+  assert.equal(ui.doc.documentElement.dataset.platform, 'ios');
+  assert.equal(ui.doc.documentElement.dataset.design, 'liquid-glass');
+
+  // Optional localStorage override wins only for valid design names
+  ui.storage.set('kokis.designOverride', 'material3');
+  const overrideRes = shell.applyPlatformDesign({ os: 'ios', default_design: 'liquid-glass' });
+  assert.equal(overrideRes.platform, 'ios');
+  assert.equal(overrideRes.design, 'material3');
+
+  ui.storage.set('kokis.designOverride', 'invalid-design');
+  const fallbackRes = shell.applyPlatformDesign({ os: 'ios', default_design: 'liquid-glass' });
+  assert.equal(fallbackRes.platform, 'ios');
+  assert.equal(fallbackRes.design, 'liquid-glass');
+
+  // cachedArtSrc uses kyuuart://localhost on iOS/macOS WKWebView and http://kyuuart.localhost on Android/Windows/Linux
+  const artSandbox = {
+    window: { __TAURI_INTERNALS__: {} },
+    document: { documentElement: { dataset: {} } },
+    navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14)' },
+  };
+  vm.runInNewContext(uiCommonSrc, artSandbox);
+  const { cachedArtSrc } = artSandbox.window.__KYUUTUBE_UI__;
+  const src = 'https://lh3.googleusercontent.com/cover.jpg';
+  const encoded = encodeURIComponent(src);
+
+  assert.equal(cachedArtSrc(src, 'ios'), `kyuuart://localhost/img?u=${encoded}`);
+  assert.equal(cachedArtSrc(src, 'macos'), `kyuuart://localhost/img?u=${encoded}`);
+  assert.equal(cachedArtSrc(src, 'android'), `http://kyuuart.localhost/img?u=${encoded}`);
+  assert.equal(cachedArtSrc(src, 'windows'), `http://kyuuart.localhost/img?u=${encoded}`);
+  assert.equal(cachedArtSrc(src, 'linux'), `http://kyuuart.localhost/img?u=${encoded}`);
+
+  artSandbox.document.documentElement.dataset.platform = 'ios';
+  assert.equal(cachedArtSrc(src), `kyuuart://localhost/img?u=${encoded}`);
+  artSandbox.document.documentElement.dataset.platform = 'android';
+  assert.equal(cachedArtSrc(src), `http://kyuuart.localhost/img?u=${encoded}`);
+
+  // UA fallback when no platform attribute or override is present
+  const iosUaSandbox = {
+    window: { __TAURI_INTERNALS__: {} },
+    document: { documentElement: { dataset: {} } },
+    navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' },
+  };
+  vm.runInNewContext(uiCommonSrc, iosUaSandbox);
+  assert.equal(iosUaSandbox.window.__KYUUTUBE_UI__.cachedArtSrc(src), `kyuuart://localhost/img?u=${encoded}`);
+
+  // Non-Tauri browser preview leaves https URLs untouched
+  const webSandbox = {
+    window: {},
+    document: { documentElement: { dataset: { platform: 'ios' } } },
+    navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' },
+  };
+  vm.runInNewContext(uiCommonSrc, webSandbox);
+  assert.equal(webSandbox.window.__KYUUTUBE_UI__.cachedArtSrc(src), src);
+});
+
+test('touch tap toggles focus-bar-visible on #now-playing-sheet in lyrics focus mode and resets on close', async () => {
+  const ui = createHarness();
+  await tick();
+  const shell = ui.win.__KYUUTUBE_SHELL__;
+  const sheet = ui.get('now-playing-sheet');
+  const lyricsPane = ui.get('sheet-lyrics-pane');
+  const plain = ui.get('lyrics-plain');
+  plain.parentNode = lyricsPane;
+
+  await shell.openNowPlayingSheet();
+  // Tapping while NOT in lyrics focus does nothing
+  plain.dispatchEvent({ type: 'click', target: plain });
+  assert.equal(sheet.classList.contains('focus-bar-visible'), false);
+
+  // Enter lyrics focus mode: tapping non-interactive lyrics toggles focus-bar-visible
+  shell.setSheetLyricsFocus(true);
+  assert.equal(sheet.classList.contains('lyrics-focus'), true);
+  plain.dispatchEvent({ type: 'click', target: plain });
+  assert.equal(sheet.classList.contains('focus-bar-visible'), true);
+  plain.dispatchEvent({ type: 'click', target: plain });
+  assert.equal(sheet.classList.contains('focus-bar-visible'), false);
+
+  // Tapping an interactive button / synced lyric (role="button") must NOT toggle focus-bar-visible
+  const interactiveBtn = createElement('button');
+  interactiveBtn.parentNode = lyricsPane;
+  interactiveBtn.dispatchEvent({ type: 'click', target: interactiveBtn });
+  assert.equal(sheet.classList.contains('focus-bar-visible'), false);
+
+  const syncedLine = createElement('li', { role: 'button' });
+  syncedLine.parentNode = lyricsPane;
+  syncedLine.dispatchEvent({ type: 'click', target: syncedLine });
+  assert.equal(sheet.classList.contains('focus-bar-visible'), false);
+
+  // Show pill, then close sheet and verify focus-bar-visible is cleared
+  plain.dispatchEvent({ type: 'click', target: plain });
+  assert.equal(sheet.classList.contains('focus-bar-visible'), true);
+  shell.closeNowPlayingSheet();
+  assert.equal(sheet.classList.contains('focus-bar-visible'), false);
+  assert.equal(sheet.classList.contains('lyrics-focus'), false);
+});
+

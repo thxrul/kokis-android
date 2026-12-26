@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="en" data-theme="dark" data-contrast="standard" data-palette="violet" data-roundness="balanced" data-scrubber="squiggly">
+<html lang="en" data-theme="dark" data-contrast="standard" data-palette="violet" data-design="material3" data-roundness="balanced" data-scrubber="squiggly">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Kokis Player</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Kokis Mobile</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="liquid-glass.css">
   <script src="ui-common.js" defer></script>
   <script src="native-account.js" defer></script>
   <script src="music.js" defer></script>
@@ -15,7 +16,7 @@
   <a href="#main" class="skip-link">Skip to main content</a>
   <header id="app-titlebar" class="app-titlebar" data-tauri-drag-region>
     <div class="titlebar-left" data-tauri-drag-region>
-      <span class="titlebar-brand" data-tauri-drag-region aria-label="Kokis Player" title="Kokis Player"><img src="kokis-icon.png" class="app-brand-icon" alt="Kokis Player"></span>
+      <span class="titlebar-brand" data-tauri-drag-region aria-label="Kokis Mobile" title="Kokis Mobile"><img src="kokis-icon.png" class="app-brand-icon" alt="Kokis Mobile"></span>
     </div>
     <div class="titlebar-controls" role="group" aria-label="Window controls" data-tauri-drag-region="false">
       <button id="win-minimize" class="titlebar-btn" type="button" aria-label="Minimize window">
@@ -65,7 +66,7 @@
   <div class="app-workspace">
     <header class="top-bar">
       <div class="top-bar-left">
-        <span class="brand-title"><img src="kokis-icon.png" class="app-brand-icon app-brand-icon--sm" alt="" aria-hidden="true"><span>Kokis Player</span></span>
+        <span class="brand-title"><img src="kokis-icon.png" class="app-brand-icon app-brand-icon--sm" alt="" aria-hidden="true"><span>Kokis Mobile</span></span>
         <span id="view-subtitle" class="muted">Home</span>
       </div>
       <div class="top-bar-right">
@@ -342,7 +343,7 @@
             <div class="settings-panes">
           <section id="settings-pane-account" class="settings-pane" data-settings-pane="account" aria-label="Account">
             <div class="settings-pane-actions">
-              <button id="settings-about-open" class="outlined" type="button">About Kokis Player</button>
+              <button id="settings-about-open" class="outlined" type="button">About Kokis Mobile</button>
               <a href="diagnostics.html" class="md3-btn-link outlined">Audio diagnostics</a>
             </div>
           <section id="settings-account-card" class="surface-card account-settings-card" aria-labelledby="account-settings-heading">
@@ -987,8 +988,8 @@
 
   <!-- ==================== ABOUT DIALOG ==================== -->
   <dialog id="about-dialog" aria-labelledby="about-heading">
-    <h2 id="about-heading"><img src="kokis-icon.png" class="app-brand-icon app-brand-icon--lg" alt="" aria-hidden="true"><span>Kokis Player</span></h2>
-    <p>An independent Material 3 desktop YouTube Music client.</p>
+    <h2 id="about-heading"><img src="kokis-icon.png" class="app-brand-icon app-brand-icon--lg" alt="" aria-hidden="true"><span>Kokis Mobile</span></h2>
+    <p>An independent YouTube Music client with Material 3 and Liquid Glass designs.</p>
     <p class="muted">Not affiliated with Google or YouTube. Keyboard shortcuts: Space play/pause, Left/Right seek, Up/Down volume, M mute, N/P next/prev, / search.</p>
     <div class="account-actions">
       <a href="diagnostics.html" class="md3-btn-link outlined">Audio diagnostics</a>
