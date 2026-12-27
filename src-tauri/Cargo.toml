@@ -16,7 +16,8 @@ kyuutube-youtube-account = { path = "../crates/youtube-account" }
 kyuutube-core = { path = "../crates/kyuutube-core" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tauri = { version = "2", features = [] }
+tauri = { version = "2.12", features = [] }
+tauri-plugin-kokis-audio = { path = "../plugins/tauri-plugin-kokis-audio" }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 webbrowser = "1"

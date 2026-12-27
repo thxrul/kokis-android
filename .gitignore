@@ -12,3 +12,5 @@ reports/local-*
 /releases/
 /tools/fixtures/
 /src-tauri/gen/schemas/
+.tauri/
+

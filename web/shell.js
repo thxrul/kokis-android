@@ -6199,7 +6199,94 @@
           if (activeView === 'downloads' && lastDownloadsOverview) renderDownloads(lastDownloadsOverview);
         }
       })).catch(() => { /* Event listener optional in environments without Tauri events. */ });
+
+      Promise.resolve(listenFn('kokis-audio://remote-action', (event) => {
+        handleRemoteAudioAction(event && event.payload);
+      })).catch(() => { /* Remote audio events optional outside mobile plugin runtime. */ });
     }
+  }
+
+  async function handleRemoteAudioAction(payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    const action = typeof payload.action === 'string' ? payload.action.trim().toLowerCase() : '';
+    if (!action) return false;
+    const player = window.__KYUUTUBE_PLAYER__;
+    const playerState = player && typeof player.getState === 'function' ? player.getState() : null;
+
+    try {
+      if (action === 'play' || action === 'pause') {
+        const nextPaused = action === 'pause';
+        if (
+          playerState &&
+          playerState.active &&
+          !playerState.busy &&
+          Boolean(playerState.paused) !== nextPaused &&
+          typeof player.togglePlayPause === 'function'
+        ) {
+          await player.togglePlayPause();
+        } else {
+          await invoke('pause', { paused: nextPaused });
+          const isPlaying = Boolean(playerState && playerState.active && !nextPaused);
+          setSvgHidden($('play-icon'), !nextPaused);
+          setSvgHidden($('pause-icon'), nextPaused);
+          const playBtn = $('play-pause');
+          if (playBtn) {
+            const label = nextPaused ? 'Play' : 'Pause';
+            playBtn.setAttribute?.('aria-label', label);
+            playBtn.setAttribute?.('title', label);
+            playBtn.setAttribute?.('aria-pressed', String(isPlaying));
+            playBtn.setAttribute?.('data-playing', String(isPlaying));
+            if (playBtn.dataset) playBtn.dataset.playing = String(isPlaying);
+          }
+          syncSheetPlayback({
+            ...(playerState || {}),
+            paused: nextPaused,
+          });
+        }
+        return true;
+      }
+      if (action === 'toggle') {
+        if (player && typeof player.togglePlayPause === 'function') {
+          await player.togglePlayPause();
+          return true;
+        }
+        return false;
+      }
+      if (action === 'next') {
+        await stepQueue('next');
+        return true;
+      }
+      if (action === 'previous') {
+        await stepQueue('prev');
+        return true;
+      }
+      if (action === 'seek') {
+        const rawPos = payload.positionSeconds !== undefined ? payload.positionSeconds : payload.position_seconds;
+        if (typeof rawPos !== 'number' || !Number.isFinite(rawPos) || rawPos < 0) {
+          return false;
+        }
+        await invoke('seek', { seconds: rawPos });
+        if (playerState) {
+          syncSheetPlayback({
+            ...playerState,
+            lastSnapshot: { ...(playerState.lastSnapshot || {}), position_seconds: rawPos },
+            position_seconds: rawPos,
+          });
+        }
+        return true;
+      }
+      if (action === 'stop') {
+        if (playerState && playerState.active && typeof player.stop === 'function') {
+          await player.stop();
+        } else {
+          await invoke('stop_music');
+        }
+        return true;
+      }
+    } catch (_) {
+      return false;
+    }
+    return false;
   }
 
   const VALID_DESIGNS = new Set(['material3', 'liquid-glass']);
@@ -6292,6 +6379,7 @@
     setSheetCoverFullscreen,
     isSheetCoverFullscreen: () => sheetCoverFullscreen,
     applyPlatformDesign,
+    handleRemoteAudioAction,
     getSettings: () => settingsState,
   };
 

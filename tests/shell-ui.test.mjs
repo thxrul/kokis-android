@@ -2863,3 +2863,82 @@ test('touch tap toggles focus-bar-visible on #now-playing-sheet in lyrics focus 
   assert.equal(sheet.classList.contains('lyrics-focus'), false);
 });
 
+test('Phase 2 handleRemoteAudioAction dispatches play/pause/toggle/next/previous/seek/stop and ignores invalid actions', async () => {
+  const track1 = { id: 'rem00000001', title: 'Track 1', artist: 'Artist 1', duration_text: '3:00' };
+  const track2 = { id: 'rem00000002', title: 'Track 2', artist: 'Artist 2', duration_text: '3:10' };
+  const track0 = { id: 'rem00000000', title: 'Track 0', artist: 'Artist 0', duration_text: '2:50' };
+  let backendPaused = false;
+  const ui = createHarness({
+    play_music: ({ id }) => {
+      backendPaused = false;
+      return id === track2.id ? track2 : id === track0.id ? track0 : track1;
+    },
+    pause: ({ paused }) => {
+      backendPaused = Boolean(paused);
+      return null;
+    },
+    snapshot: () => ({ paused: backendPaused, position_seconds: 12, duration_seconds: 180, muted: false, eof_reached: false }),
+    play_next: () => track2,
+    play_previous: () => track0,
+  });
+  await tick();
+
+  await ui.win.__KYUUTUBE_PLAYER__.playTrack(track1);
+  await tick();
+  const shell = ui.win.__KYUUTUBE_SHELL__;
+
+  // Pause & Play update backend pause state and player UI
+  assert.equal(await shell.handleRemoteAudioAction({ action: 'pause' }), true);
+  assert.ok(ui.calls.some((c) => c.command === 'pause' && c.args.paused === true));
+  assert.equal(ui.win.__KYUUTUBE_PLAYER__.getState().paused, true);
+
+  assert.equal(await shell.handleRemoteAudioAction({ action: 'play' }), true);
+  assert.ok(ui.calls.some((c) => c.command === 'pause' && c.args.paused === false));
+  assert.equal(ui.win.__KYUUTUBE_PLAYER__.getState().paused, false);
+
+  // Toggle flips active play/pause state
+  assert.equal(await shell.handleRemoteAudioAction({ action: 'toggle' }), true);
+  assert.equal(ui.win.__KYUUTUBE_PLAYER__.getState().paused, true);
+
+  // Next & Previous step the queue and start the returned track
+  assert.equal(await shell.handleRemoteAudioAction({ action: 'next' }), true);
+  await tick();
+  assert.ok(ui.calls.some((c) => c.command === 'play_next'));
+  assert.ok(ui.calls.some((c) => c.command === 'play_music' && c.args.id === track2.id));
+
+  assert.equal(await shell.handleRemoteAudioAction({ action: 'previous' }), true);
+  await tick();
+  assert.ok(ui.calls.some((c) => c.command === 'play_previous'));
+  assert.ok(ui.calls.some((c) => c.command === 'play_music' && c.args.id === track0.id));
+
+  // Seek with valid non-negative finite positionSeconds dispatches seek
+  assert.equal(await shell.handleRemoteAudioAction({ action: 'seek', positionSeconds: 42.5 }), true);
+  assert.ok(ui.calls.some((c) => c.command === 'seek' && c.args.seconds === 42.5));
+
+  // Invalid seek values are safely ignored
+  const seeksBefore = ui.calls.filter((c) => c.command === 'seek').length;
+  assert.equal(await shell.handleRemoteAudioAction({ action: 'seek', positionSeconds: -5 }), false);
+  assert.equal(await shell.handleRemoteAudioAction({ action: 'seek', positionSeconds: Number.NaN }), false);
+  assert.equal(await shell.handleRemoteAudioAction({ action: 'seek', positionSeconds: Number.POSITIVE_INFINITY }), false);
+  assert.equal(await shell.handleRemoteAudioAction({ action: 'seek', positionSeconds: '10' }), false);
+  assert.equal(await shell.handleRemoteAudioAction({ action: 'seek' }), false);
+  assert.equal(ui.calls.filter((c) => c.command === 'seek').length, seeksBefore);
+
+  // Stop dispatches stop_music
+  assert.equal(await shell.handleRemoteAudioAction({ action: 'stop' }), true);
+  assert.ok(ui.calls.some((c) => c.command === 'stop_music'));
+
+  // Unknown / malformed payloads are safely ignored without issuing IPC calls
+  const countBefore = ui.calls.length;
+  assert.equal(await shell.handleRemoteAudioAction(null), false);
+  assert.equal(await shell.handleRemoteAudioAction(undefined), false);
+  assert.equal(await shell.handleRemoteAudioAction('play'), false);
+  assert.equal(await shell.handleRemoteAudioAction({}), false);
+  assert.equal(await shell.handleRemoteAudioAction({ action: 'eject' }), false);
+  assert.equal(ui.calls.length, countBefore);
+
+  // Verify shell.js subscribes to kokis-audio://remote-action when Tauri event.listen exists
+  assert.match(shellSrc, /listenFn\(['"]kokis-audio:\/\/remote-action['"]/);
+});
+
+

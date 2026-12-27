@@ -1,7 +1,7 @@
 mod session_login;
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
-use kyuutube_audio_spike::LoopbackStreamProxy;
+use kyuutube_audio_spike::AudioEngine;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use kyuutube_audio_spike::Player;
 use kyuutube_audio_spike::{
@@ -12,36 +12,30 @@ use kyuutube_core::{
     DownloadsOverview, ListeningStats, LocalPlaylist, QueueState, QueueTrack, RepeatMode,
     SleepTimerStatus,
 };
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use kyuutube_youtube_account::MusicStream;
 use kyuutube_youtube_account::{
     Account, AccountStatus, AlbumDetail, ArtistDetail, ArtworkResult, AudioQuality, BrowseItem,
-    Channel, HomeFeed, LibrarySection, LyricsResult, MotionArtwork, MusicTrack, Page, SearchFilter,
+    Channel, HomeFeed, LibrarySection, LyricsResult, MotionArtwork, MusicStream, MusicTrack, Page,
+    SearchFilter,
 };
 use serde::Serialize;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use std::collections::HashMap;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use std::time::Instant;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     str::FromStr,
     sync::{
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         Arc, Condvar, Mutex,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{Emitter, Manager, State};
+#[cfg(any(target_os = "android", target_os = "ios"))]
+use tauri_plugin_kokis_audio::{KokisAudioExt, MobileAudioEngine};
+use tauri_plugin_kokis_audio::NowPlayingMetadata;
 
 const COLLECTION_FRESH_SECS: u64 = 1_800;
 const LYRICS_FRESH_SECS: u64 = 604_800;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const PREFETCH_LEASE_TTL: Duration = Duration::from_secs(600);
-#[cfg(any(target_os = "android", target_os = "ios"))]
-const MOBILE_AUDIO_STUB_ERR: &str =
-    "Native mobile audio engine plugin (Media3/AVPlayer) is wired in Phase 2";
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct PlatformInfo {
@@ -119,11 +113,10 @@ struct Audio {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     player: Mutex<Option<Player>>,
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    proxy: Mutex<Option<LoopbackStreamProxy>>,
+    engine: Mutex<Option<MobileAudioEngine<tauri::Wry>>>,
     request: Mutex<()>,
     cancelled: AtomicBool,
     generation: AtomicU64,
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     prefetched: Mutex<HashMap<String, (Arc<MusicStream>, Instant)>>,
     downloads_in_flight: Mutex<HashSet<String>>,
 }
@@ -134,17 +127,15 @@ impl Audio {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             player: Mutex::new(None),
             #[cfg(any(target_os = "android", target_os = "ios"))]
-            proxy: Mutex::new(None),
+            engine: Mutex::new(None),
             request: Mutex::new(()),
             cancelled: AtomicBool::new(false),
             generation: AtomicU64::new(0),
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             prefetched: Mutex::new(HashMap::new()),
             downloads_in_flight: Mutex::new(HashSet::new()),
         }
     }
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn take_prefetched(&self, id: &str) -> Option<Arc<MusicStream>> {
         let mut guard = self.prefetched.lock().ok()?;
         let now = Instant::now();
@@ -152,7 +143,6 @@ impl Audio {
         guard.remove(id).map(|(stream, _)| stream)
     }
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn has_prefetched(&self, id: &str) -> bool {
         let Ok(guard) = self.prefetched.lock() else {
             return false;
@@ -161,7 +151,6 @@ impl Audio {
         guard.get(id).is_some_and(|(_, exp)| *exp > now)
     }
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn store_prefetched(&self, id: String, stream: Arc<MusicStream>) {
         if let Ok(mut guard) = self.prefetched.lock() {
             let now = Instant::now();
@@ -254,7 +243,6 @@ fn auth_scope(account: &Account) -> &'static str {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn spawn_prefetch_next_track(
     account: Arc<Account>,
     audio: Arc<Audio>,
@@ -402,7 +390,6 @@ fn queue_track_from_music(track: &MusicTrack) -> QueueTrack {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn music_track_from_queue(track: &QueueTrack) -> MusicTrack {
     MusicTrack {
         id: track.id.clone(),
@@ -418,7 +405,6 @@ fn audio_quality_from_str(value: &str) -> AudioQuality {
     AudioQuality::from_str(value).unwrap_or(AudioQuality::High)
 }
 
-#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 fn parse_duration_text(text: Option<&str>) -> u64 {
     let Some(raw) = text else {
         return 0;
@@ -437,6 +423,29 @@ fn parse_duration_text(text: Option<&str>) -> u64 {
             .saturating_add(m.saturating_mul(60))
             .saturating_add(s),
         _ => 0,
+    }
+}
+
+#[cfg_attr(
+    not(any(target_os = "android", target_os = "ios", test)),
+    allow(dead_code)
+)]
+fn now_playing_metadata_from_track(track: &MusicTrack) -> NowPlayingMetadata {
+    let parsed_secs = parse_duration_text(track.duration_text.as_deref());
+    let duration_seconds = if parsed_secs > 0 {
+        Some(parsed_secs as f64)
+    } else {
+        None
+    };
+    let artwork_url =
+        kyuutube_core::storage::sanitize_thumbnail_url(track.thumbnail_url.as_deref());
+    NowPlayingMetadata {
+        id: track.id.clone(),
+        title: track.title.clone(),
+        artist: track.artist.clone(),
+        album: track.album.clone(),
+        artwork_url,
+        duration_seconds,
     }
 }
 
@@ -468,6 +477,34 @@ fn ensure_player_and_apply_fx<'a>(
         .ok_or_else(|| "Audio engine unavailable".to_string())
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn with_mobile_engine<T>(
+    audio: &State<Arc<Audio>>,
+    f: impl FnOnce(&MobileAudioEngine<tauri::Wry>) -> Result<T, String>,
+) -> Result<T, String> {
+    let guard = audio
+        .engine
+        .try_lock()
+        .map_err(|_| "Audio state unavailable")?;
+    f(guard.as_ref().ok_or("Start a track first")?)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn ensure_mobile_engine_and_apply_fx<'a>(
+    app: &tauri::AppHandle,
+    guard: &'a mut Option<MobileAudioEngine<tauri::Wry>>,
+    fx: &AudioFxConfig,
+) -> Result<&'a MobileAudioEngine<tauri::Wry>, String> {
+    if guard.is_none() {
+        let engine = MobileAudioEngine::new(app.kokis_audio().clone())?;
+        let _ = engine.apply_fx(fx);
+        *guard = Some(engine);
+    }
+    guard
+        .as_ref()
+        .ok_or_else(|| "Audio engine unavailable".to_string())
+}
+
 fn pause_if_sleep_timer_expired(audio: &Arc<Audio>, core: &Arc<CoreState>) {
     if core.sleep_timer.poll_expired() {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -477,9 +514,9 @@ fn pause_if_sleep_timer_expired(audio: &Arc<Audio>, core: &Arc<CoreState>) {
             }
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
-        if let Ok(guard) = audio.proxy.lock() {
-            if let Some(proxy) = guard.as_ref() {
-                proxy.stop();
+        if let Ok(guard) = audio.engine.lock() {
+            if let Some(engine) = guard.as_ref() {
+                let _ = engine.pause(true);
             }
         }
     }
@@ -497,10 +534,10 @@ fn shutdown_app(app: &tauri::AppHandle) {
             }
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
-        if let Ok(mut guard) = audio.proxy.try_lock() {
-            if let Some(proxy) = guard.take() {
-                proxy.stop();
-                drop(proxy);
+        if let Ok(mut guard) = audio.engine.try_lock() {
+            if let Some(engine) = guard.take() {
+                let _ = engine.stop();
+                drop(engine);
             }
         }
     }
@@ -615,9 +652,25 @@ fn play_sample(audio: State<Arc<Audio>>, core: State<Arc<CoreState>>) -> Result<
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
-fn play_sample(audio: State<Arc<Audio>>, core: State<Arc<CoreState>>) -> Result<(), String> {
-    let _ = (audio, core);
-    Err(MOBILE_AUDIO_STUB_ERR.into())
+fn play_sample(
+    app: tauri::AppHandle,
+    audio: State<Arc<Audio>>,
+    core: State<Arc<CoreState>>,
+) -> Result<(), String> {
+    let _request = audio
+        .request
+        .try_lock()
+        .map_err(|_| "A track is already loading")?;
+    let sample = PathBuf::from(
+        std::env::var_os("KYUUTUBE_SPIKE_SAMPLE").ok_or("No local sample configured")?,
+    );
+    let fx = core.settings.get_audio_fx();
+    let mut guard = audio
+        .engine
+        .try_lock()
+        .map_err(|_| "Audio state unavailable")?;
+    let engine = ensure_mobile_engine_and_apply_fx(&app, &mut guard, &fx)?;
+    engine.load_file(&sample)
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -629,8 +682,7 @@ fn pause(audio: State<Arc<Audio>>, paused: bool) -> Result<(), String> {
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 fn pause(audio: State<Arc<Audio>>, paused: bool) -> Result<(), String> {
-    let _ = (audio, paused);
-    Err(MOBILE_AUDIO_STUB_ERR.into())
+    with_mobile_engine(&audio, |engine| engine.pause(paused))
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -642,8 +694,7 @@ fn seek(audio: State<Arc<Audio>>, seconds: f64) -> Result<(), String> {
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 fn seek(audio: State<Arc<Audio>>, seconds: f64) -> Result<(), String> {
-    let _ = (audio, seconds);
-    Err(MOBILE_AUDIO_STUB_ERR.into())
+    with_mobile_engine(&audio, |engine| engine.seek(seconds))
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -655,8 +706,7 @@ fn volume(audio: State<Arc<Audio>>, value: f64) -> Result<(), String> {
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 fn volume(audio: State<Arc<Audio>>, value: f64) -> Result<(), String> {
-    let _ = (audio, value);
-    Err(MOBILE_AUDIO_STUB_ERR.into())
+    with_mobile_engine(&audio, |engine| engine.volume(value))
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -668,8 +718,7 @@ fn set_mute(audio: State<Arc<Audio>>, muted: bool) -> Result<(), String> {
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 fn set_mute(audio: State<Arc<Audio>>, muted: bool) -> Result<(), String> {
-    let _ = (audio, muted);
-    Err(MOBILE_AUDIO_STUB_ERR.into())
+    with_mobile_engine(&audio, |engine| engine.set_mute(muted))
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -683,12 +732,7 @@ fn snapshot(audio: State<Arc<Audio>>, core: State<Arc<CoreState>>) -> Result<Sna
 #[tauri::command]
 fn snapshot(audio: State<Arc<Audio>>, core: State<Arc<CoreState>>) -> Result<Snapshot, String> {
     pause_if_sleep_timer_expired(audio.inner(), core.inner());
-    if let Ok(guard) = audio.proxy.try_lock() {
-        if let Some(err) = guard.as_ref().and_then(LoopbackStreamProxy::stream_error) {
-            return Err(err);
-        }
-    }
-    Err(MOBILE_AUDIO_STUB_ERR.into())
+    with_mobile_engine(&audio, |engine| Ok(engine.snapshot()))
 }
 
 #[tauri::command]
@@ -1329,13 +1373,186 @@ async fn play_music(
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 async fn play_music(
+    app: tauri::AppHandle,
     account: State<'_, Arc<Account>>,
     audio: State<'_, Arc<Audio>>,
     core: State<'_, Arc<CoreState>>,
     id: String,
 ) -> Result<MusicTrack, String> {
-    let _ = (account, audio, core, id);
-    Err(MOBILE_AUDIO_STUB_ERR.into())
+    let account = account.inner().clone();
+    let audio = audio.inner().clone();
+    let core = core.inner().clone();
+    // Preempt any older in-flight track load immediately so rapid skipping feels instant.
+    let my_gen = audio.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    audio.cancelled.store(true, Ordering::SeqCst);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let _request = audio
+            .request
+            .lock()
+            .map_err(|_| "Audio state unavailable")?;
+        if audio.generation.load(Ordering::SeqCst) != my_gen {
+            return Err("Playback cancelled".into());
+        }
+        audio.cancelled.store(false, Ordering::SeqCst);
+        {
+            let engine = audio.engine.lock().map_err(|_| "Audio state unavailable")?;
+            if let Some(engine) = engine.as_ref() {
+                let _ = engine.stop();
+            }
+        }
+
+        let fx = core.settings.get_audio_fx();
+
+        // Priority 1: user-saved offline download.
+        // Priority 2: persistent cross-session playback cache.
+        // Priority 3: pre-resolved next-track lease or fresh stream resolution + sequential cache tee.
+        let track = if let Some(local_path) = core.downloads.local_path_for(&id) {
+            if !core.downloads.verify_integrity(&id)? {
+                return Err("Saved download is damaged. Remove it and download again.".into());
+            }
+            let track = core
+                .downloads
+                .overview()
+                .items
+                .into_iter()
+                .find(|entry| entry.track.id == id)
+                .map(|entry| music_track_from_queue(&entry.track))
+                .unwrap_or(MusicTrack {
+                    id: id.clone(),
+                    title: id.clone(),
+                    artist: "Offline library".into(),
+                    album: None,
+                    duration_text: None,
+                    thumbnail_url: None,
+                });
+            if audio.generation.load(Ordering::SeqCst) != my_gen
+                || audio.cancelled.load(Ordering::SeqCst)
+            {
+                return Err("Playback cancelled".into());
+            }
+            let metadata = now_playing_metadata_from_track(&track);
+            let mut guard = audio.engine.lock().map_err(|_| "Audio state unavailable")?;
+            let engine = ensure_mobile_engine_and_apply_fx(&app, &mut guard, &fx)?;
+            engine.load_file_with_metadata(&local_path, Some(metadata))?;
+            track
+        } else if let Some((cached_path, cached_meta)) = core.cache.audio_path_for(&id) {
+            let track = cached_meta
+                .map(|t| music_track_from_queue(&t))
+                .unwrap_or(MusicTrack {
+                    id: id.clone(),
+                    title: id.clone(),
+                    artist: "Cached track".into(),
+                    album: None,
+                    duration_text: None,
+                    thumbnail_url: None,
+                });
+            if audio.generation.load(Ordering::SeqCst) != my_gen
+                || audio.cancelled.load(Ordering::SeqCst)
+            {
+                return Err("Playback cancelled".into());
+            }
+            let metadata = now_playing_metadata_from_track(&track);
+            let mut guard = audio.engine.lock().map_err(|_| "Audio state unavailable")?;
+            let engine = ensure_mobile_engine_and_apply_fx(&app, &mut guard, &fx)?;
+            engine.load_file_with_metadata(&cached_path, Some(metadata))?;
+            track
+        } else {
+            let quality = audio_quality_from_str(&fx.quality);
+            let stream = match audio.take_prefetched(&id) {
+                Some(s) => s,
+                None => Arc::new(account.resolve_music_stream_with_quality(id.clone(), quality)?),
+            };
+            if audio.generation.load(Ordering::SeqCst) != my_gen
+                || audio.cancelled.load(Ordering::SeqCst)
+            {
+                return Err("Playback cancelled".into());
+            }
+            let account_for_refresh = account.clone();
+            let id_for_refresh = id.clone();
+            let refresh_attempt = Arc::new(AtomicUsize::new(1));
+            let refresh: kyuutube_audio_spike::StreamRefreshFn = Arc::new(move || {
+                let attempt = refresh_attempt.fetch_add(1, Ordering::SeqCst);
+                account_for_refresh
+                    .resolve_music_stream_attempt(id_for_refresh.clone(), quality, attempt)
+                    .map(|s| s.media)
+            });
+            let cache_target = core
+                .cache
+                .audio_target_path(&stream.track.id, &stream.audio_ext)
+                .ok()
+                .and_then(|target_path| {
+                    let file_name = target_path.file_name()?.to_str()?.to_string();
+                    let cache_core = core.clone();
+                    let cache_track = queue_track_from_music(&stream.track);
+                    Some(kyuutube_audio_spike::StreamCacheTarget {
+                        target_path,
+                        max_bytes: kyuutube_audio_spike::MAX_DOWNLOAD_BYTES_HARD_CAP
+                            .min(48 * 1024 * 1024),
+                        on_complete: Arc::new(move |bytes| {
+                            let _ = cache_core.cache.register_cached_audio(
+                                cache_track.clone(),
+                                file_name.clone(),
+                                bytes,
+                            );
+                        }),
+                    })
+                });
+            let metadata = now_playing_metadata_from_track(&stream.track);
+            let mut guard = audio.engine.lock().map_err(|_| "Audio state unavailable")?;
+            let engine = ensure_mobile_engine_and_apply_fx(&app, &mut guard, &fx)?;
+            engine.load_stream_with_metadata(
+                &stream.media,
+                Some(refresh),
+                cache_target,
+                Some(metadata),
+            )?;
+            stream.track.clone()
+        };
+
+        // Poll native mobile snapshot until decoder advances past 0.01s or reports a stream error.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            if audio.generation.load(Ordering::SeqCst) != my_gen
+                || audio.cancelled.load(Ordering::SeqCst)
+            {
+                return Err("Playback cancelled".into());
+            }
+            let engine = audio.engine.lock().map_err(|_| "Audio state unavailable")?;
+            if let Some(snap) = engine.as_ref().map(AudioEngine::snapshot) {
+                if let Some(err) = snap.stream_error {
+                    if let Some(active_engine) = engine.as_ref() {
+                        let _ = active_engine.stop();
+                    }
+                    return Err(err);
+                }
+                if snap.position_seconds.is_some_and(|position| position > 0.01) {
+                    let duration_seconds = snap
+                        .duration_seconds
+                        .filter(|d| d.is_finite() && *d > 0.0)
+                        .map(|d| d.round() as u64)
+                        .unwrap_or_else(|| parse_duration_text(track.duration_text.as_deref()));
+                    let _ = core
+                        .history
+                        .record_play(queue_track_from_music(&track), duration_seconds);
+                    spawn_prefetch_next_track(account.clone(), audio.clone(), core.clone());
+                    return Ok(track);
+                }
+            }
+            drop(engine);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if audio.generation.load(Ordering::SeqCst) == my_gen {
+            if let Ok(engine) = audio.engine.lock() {
+                if let Some(engine) = engine.as_ref() {
+                    let _ = engine.stop();
+                }
+            }
+        }
+        Err("The native player could not start this track".into())
+    })
+    .await
+    .map_err(|_| "Playback task failed")?
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1358,12 +1575,12 @@ fn stop_music(audio: State<Arc<Audio>>) -> Result<(), String> {
 fn stop_music(audio: State<Arc<Audio>>) -> Result<(), String> {
     audio.generation.fetch_add(1, Ordering::SeqCst);
     audio.cancelled.store(true, Ordering::SeqCst);
-    let proxy = audio
-        .proxy
+    let engine = audio
+        .engine
         .try_lock()
         .map_err(|_| "Audio is busy; try stopping again")?;
-    if let Some(proxy) = proxy.as_ref() {
-        proxy.stop();
+    if let Some(engine) = engine.as_ref() {
+        engine.stop()?;
     }
     Ok(())
 }
@@ -1446,7 +1663,11 @@ fn set_audio_fx(
         }
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    let _ = audio;
+    if let Ok(guard) = audio.engine.try_lock() {
+        if let Some(engine) = guard.as_ref() {
+            engine.apply_fx(&saved)?;
+        }
+    }
     Ok(saved)
 }
 
@@ -1981,7 +2202,11 @@ fn settings_update(
         }
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    let _ = audio;
+    if let Ok(guard) = audio.engine.try_lock() {
+        if let Some(engine) = guard.as_ref() {
+            let _ = engine.apply_fx(&saved.audio_fx);
+        }
+    }
     Ok(saved)
 }
 
@@ -2004,7 +2229,11 @@ fn backup_import(
         }
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    let _ = audio;
+    if let Ok(guard) = audio.engine.try_lock() {
+        if let Some(engine) = guard.as_ref() {
+            let _ = engine.apply_fx(&bundle.settings.audio_fx);
+        }
+    }
     Ok(bundle)
 }
 
@@ -2235,7 +2464,9 @@ pub fn run() {
         (slot.clone(), slot, audio.clone(), sleep_wakeup.clone())
     };
 
-    let builder = tauri::Builder::default().register_asynchronous_uri_scheme_protocol(
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_kokis_audio::init())
+        .register_asynchronous_uri_scheme_protocol(
         "kyuuart",
         move |_ctx, request, responder| {
             let query = request.uri().query().unwrap_or("").to_owned();
@@ -2457,6 +2688,40 @@ mod tests {
         assert_eq!(mapped.id, "MPREb_123");
         assert_eq!(mapped.browse_id.as_deref(), Some("MPREb_123"));
         assert_eq!(mapped.artist, "Test Artist");
+    }
+
+    #[test]
+    fn now_playing_metadata_from_music_track_sanitizes_artwork_and_parses_duration() {
+        let track = MusicTrack {
+            id: "dQw4w9WgXcQ".into(),
+            title: "Never Gonna Give You Up".into(),
+            artist: "Rick Astley".into(),
+            album: Some("Whenever You Need Somebody".into()),
+            duration_text: Some("3:33".into()),
+            thumbnail_url: Some("https://lh3.googleusercontent.com/cover.jpg".into()),
+        };
+        let meta = now_playing_metadata_from_track(&track);
+        assert_eq!(meta.id, "dQw4w9WgXcQ");
+        assert_eq!(meta.title, "Never Gonna Give You Up");
+        assert_eq!(meta.artist, "Rick Astley");
+        assert_eq!(meta.album.as_deref(), Some("Whenever You Need Somebody"));
+        assert_eq!(
+            meta.artwork_url.as_deref(),
+            Some("https://lh3.googleusercontent.com/cover.jpg")
+        );
+        assert_eq!(meta.duration_seconds, Some(213.0));
+
+        let untrusted = MusicTrack {
+            id: "abc12345678".into(),
+            title: "Untrusted".into(),
+            artist: "Artist".into(),
+            album: None,
+            duration_text: Some("invalid".into()),
+            thumbnail_url: Some("https://evil.example/track.jpg".into()),
+        };
+        let sanitized = now_playing_metadata_from_track(&untrusted);
+        assert_eq!(sanitized.artwork_url, None);
+        assert_eq!(sanitized.duration_seconds, None);
     }
 
     #[test]

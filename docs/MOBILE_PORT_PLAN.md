@@ -81,7 +81,7 @@ flowchart TD
 
 ## 5-Phase Rollout Plan
 
-### Phase 1 — Shared Mobile Foundation & Dual Design Systems *(Current)*
+### Phase 1 — Shared Mobile Foundation & Dual Design Systems *(Completed)*
 - **Audio decoupling (`crates/audio-spike/`)**:
   - Gate `libloading` / `libmpv` behind `mpv-backend` default feature; add `rustls` TLS on Android/iOS targets.
   - Export `AudioEngine` trait and `LoopbackStreamProxy` (`127.0.0.1:0`, constant-time 128-bit token, HTTP/1.1 Range `206` including `bytes=0-1` AVPlayer probes, `HEAD`, `403`/`404`/`405`/`416`, `ChunkedRangeReader` 403 lease-refresh rotation, sequential `TeeCacheWriter`).
@@ -99,19 +99,19 @@ flowchart TD
   - `web/liquid-glass.css`: strictly scoped iOS Liquid Glass optical tokens (`dark`/`black`/`light`), floating capsule tab bar, floating mini-player capsule, specular rims, concentric radii, SF font stack, spring curves, and all 5 accessibility fallbacks.
   - `web/shell.js`: `applyPlatformDesign(info)` (with `localStorage['kokis.designOverride']`), `get_platform_info` call with graceful fallback, and touch tap-to-toggle `focus-bar-visible` in lyrics focus mode.
 
-### Phase 2 — Native Background Audio Plugins (Media3/ExoPlayer & AVPlayer)
-- **Android (Kotlin Tauri plugin)**:
-  - Initialize `tauri android init`; implement `MediaLibraryService` / foreground service backed by **Media3 / ExoPlayer**.
-  - Consume `LoopbackStreamProxy` URLs (`http://127.0.0.1:<port>/stream/<token>/<seq>`) with custom `DataSource` timeouts and clean cancellation on track switch.
-  - Expose `MediaSession` lock-screen/notification controls, audio focus ducking/pause on unplug (`ACTION_AUDIO_BECOMING_NOISY`), and Bluetooth/Android Auto metadata.
-  - Wire **10-band EQ** via `android.media.audiofx.DynamicsProcessing` (31 Hz–16 kHz) plus `PlaybackParameters` for tempo & pitch, loudness normalization, and gapless playlist transitions.
-- **iOS (Swift Tauri plugin)**:
-  - Initialize `tauri ios init`; configure `AVAudioSession` (`.playback` category + background audio capability).
-  - Stream via **AVPlayer** (fast start + Range probing) or **AVAudioEngine** (`AVAudioPlayerNode` + **`AVAudioUnitEQ`** 10-band parametric EQ + `AVAudioUnitTimePitch` for tempo/pitch).
-  - Wire `MPRemoteCommandCenter` & `MPNowPlayingInfoCenter` for lock screen, Control Center, Dynamic Island, AirPods gestures, and interruption handling.
-- **Rust bridge (`src-tauri/`)**:
-  - Replace Phase 1 mobile `Audio` stubs with `AudioEngine` implementations delegating to the native Kotlin/Swift plugin while keeping queue/history/sleep-timer/offline-cache orchestration in Rust.
-  - Verify background playback, seeking, EOF auto-advance, and mid-stream HTTP 403 refresh rotation end-to-end on Android Emulator and iOS Simulator.
+### Phase 2 — Native Background Audio Plugins (Media3/ExoPlayer & AVPlayer) *(Implemented — host & Android cross-compile verified; on-device Emulator/iOS Simulator runtime smoke pending Phase 5 `tauri android/ios init`)*
+- **Android (Kotlin Tauri plugin — `plugins/tauri-plugin-kokis-audio/android/`)**:
+  - Implemented `MediaSessionService` foreground service backed by **Media3 / ExoPlayer** (`KokisAudioPlugin.kt`, `KokisPlaybackService.kt`, `network_security_config.xml` restricting cleartext strictly to `127.0.0.1`).
+  - Consumes `LoopbackStreamProxy` URLs (`http://127.0.0.1:<port>/stream/<token>/<seq>`) with custom `DataSource` timeouts and clean cancellation on track switch.
+  - Exposes `MediaSession` lock-screen/notification controls, audio focus ducking/pause on unplug (`ACTION_AUDIO_BECOMING_NOISY`), and Bluetooth/Android Auto metadata.
+  - Wired **10-band EQ** via `android.media.audiofx.DynamicsProcessing` (31 Hz–16 kHz) plus `PlaybackParameters` for tempo & pitch, loudness normalization, and gapless transitions.
+- **iOS (Swift Tauri plugin — `plugins/tauri-plugin-kokis-audio/ios/`)**:
+  - Configured `AVAudioSession` (`.playback` category + background audio `Info.plist.snippet.xml` with `UIBackgroundModes: audio` and `NSAllowsLocalNetworking: true`).
+  - Streams via **AVPlayer** / **AVAudioEngine** (`AVAudioUnitEQ` 10-band parametric EQ + playback rate/pitch) with `MPRemoteCommandCenter` & `MPNowPlayingInfoCenter` lock screen, Control Center, Dynamic Island, AirPods gestures, and interruption handling.
+- **Rust bridge (`plugins/tauri-plugin-kokis-audio/` & `src-tauri/src/lib.rs`)**:
+  - Replaced all Phase 1 mobile `Audio` stubs with `MobileAudioEngine` (backed by `LoopbackStreamProxy` + native plugin) while preserving 100% desktop `libmpv` behavior and sharing queue/history/sleep-timer/offline-cache/prefetch orchestration in Rust.
+  - Wired `kokis-audio://remote-action` lockscreen/Bluetooth event handling in `web/shell.js` (`handleRemoteAudioAction`).
+  - Host and Android `aarch64-linux-android` cross-compile verified; on-device Android Emulator and iOS Simulator runtime smoke testing remains pending Phase 5 `tauri android/ios init`.
 
 ### Phase 3 — Secure Credential Storage & In-App Mobile Login
 - **Android Keystore `SecretStore` (Kotlin -> Rust FFI/plugin)**:
