@@ -1,8 +1,258 @@
 //! Temporary account-login window only. Cookies remain in Rust and are committed
 //! to the OS keystore only after Music account verification. No site script injection.
+mod shared {
+    use std::collections::HashSet;
+
+    pub(super) const MUSIC: &str = "https://music.youtube.com/";
+    pub(super) const MAX_COOKIE_HEADER_BYTES: usize = 16_384;
+
+    pub(super) const AUTH_SIGNING_COOKIES: &[&str] = &[
+        "SAPISID",
+        "__Secure-3PAPISID",
+        "__Secure-1PAPISID",
+    ];
+    pub(super) const SESSION_IDENTITY_COOKIES: &[&str] = &["SID", "__Secure-3PSID", "__Secure-1PSID"];
+    #[cfg_attr(all(any(target_os = "android", target_os = "ios"), not(test)), allow(dead_code))]
+    pub(super) const SETTLED_SESSION_COOKIES: &[&str] = &[
+        "LOGIN_INFO",
+        "SIDCC",
+        "__Secure-1PSIDTS",
+        "__Secure-3PSIDTS",
+    ];
+    pub(super) const PRIORITY_SESSION_COOKIES: &[&str] = &[
+        "SAPISID",
+        "__Secure-3PAPISID",
+        "__Secure-1PAPISID",
+        "SID",
+        "__Secure-3PSID",
+        "__Secure-1PSID",
+        "HSID",
+        "SSID",
+        "APISID",
+        "SIDCC",
+        "__Secure-3PSIDCC",
+        "__Secure-1PSIDCC",
+        "__Secure-3PSIDTS",
+        "__Secure-1PSIDTS",
+        "__Secure-1PSIDRTS",
+        "__Secure-3PSIDRTS",
+        "__Secure-YNID",
+        "OSID",
+        "__Secure-OSID",
+        "__Secure-ROLLOUT_TOKEN",
+        "__Secure-YEC",
+        "LOGIN_INFO",
+        "YSC",
+        "VISITOR_INFO1_LIVE",
+        "VISITOR_PRIVACY_METADATA",
+        "PREF",
+        "SOCS",
+        "CONSENT",
+    ];
+
+    pub(super) fn valid_cookie_part(part: &str) -> bool {
+        part.is_ascii() && !part.bytes().any(|b| b.is_ascii_control())
+    }
+
+    pub(super) fn build_cookie_header<'a>(
+        primary: impl IntoIterator<Item = (&'a str, &'a str)>,
+        fallback: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> String {
+        let mut seen = HashSet::new();
+        let mut pairs: Vec<(&'a str, &'a str)> = Vec::new();
+        for (name, value) in primary.into_iter().chain(fallback) {
+            if name.is_empty()
+                || !valid_cookie_part(name)
+                || !valid_cookie_part(value)
+                || !seen.insert(name)
+            {
+                continue;
+            }
+            pairs.push((name, value));
+        }
+
+        let full = pairs
+            .iter()
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        if full.len() <= MAX_COOKIE_HEADER_BYTES {
+            return full;
+        }
+
+        let mut prioritized = Vec::new();
+        let mut rest = Vec::new();
+        for pair in pairs {
+            if PRIORITY_SESSION_COOKIES.contains(&pair.0) {
+                prioritized.push(pair);
+            } else {
+                rest.push(pair);
+            }
+        }
+
+        let mut out = String::new();
+        for (name, value) in prioritized.into_iter().chain(rest) {
+            let entry_len = name.len() + 1 + value.len();
+            let sep_len = if out.is_empty() { 0 } else { 2 };
+            if out.len() + sep_len + entry_len > MAX_COOKIE_HEADER_BYTES {
+                continue;
+            }
+            if !out.is_empty() {
+                out.push_str("; ");
+            }
+            out.push_str(name);
+            out.push('=');
+            out.push_str(value);
+        }
+        out
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_auth_signing_cookie<'a>(
+        cookies: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> bool {
+        cookies
+            .into_iter()
+            .any(|(name, value)| AUTH_SIGNING_COOKIES.contains(&name) && !value.is_empty())
+    }
+
+    pub(super) fn has_complete_session_cookies<'a>(
+        cookies: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> bool {
+        let mut has_signing = false;
+        let mut has_identity = false;
+        for (name, value) in cookies {
+            if value.is_empty() {
+                continue;
+            }
+            if AUTH_SIGNING_COOKIES.contains(&name) {
+                has_signing = true;
+            }
+            if SESSION_IDENTITY_COOKIES.contains(&name) {
+                has_identity = true;
+            }
+            if has_signing && has_identity {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[cfg_attr(all(any(target_os = "android", target_os = "ios"), not(test)), allow(dead_code))]
+    pub(super) fn has_settled_session_cookies<'a>(
+        cookies: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> bool {
+        let mut has_signing = false;
+        let mut has_identity = false;
+        let mut has_settled = false;
+        for (name, value) in cookies {
+            if value.is_empty() {
+                continue;
+            }
+            if AUTH_SIGNING_COOKIES.contains(&name) {
+                has_signing = true;
+            }
+            if SESSION_IDENTITY_COOKIES.contains(&name) {
+                has_identity = true;
+            }
+            if SETTLED_SESSION_COOKIES.contains(&name) {
+                has_settled = true;
+            }
+            if has_signing && has_identity && has_settled {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn cookie_header_deduplicates_and_prioritizes_session_cookies_within_limit() {
+            let header = build_cookie_header(
+                [("SAPISID", "primary_sig"), ("PREF", "tz=UTC")],
+                [("SAPISID", "fallback_sig"), ("SID", "sid_val")],
+            );
+            assert_eq!(header, "SAPISID=primary_sig; PREF=tz=UTC; SID=sid_val");
+            assert!(has_auth_signing_cookie([("SAPISID", "primary_sig")]));
+            assert!(has_auth_signing_cookie([("__Secure-3PAPISID", "sig")]));
+            assert!(has_auth_signing_cookie([("__Secure-1PAPISID", "sig")]));
+            assert!(!has_auth_signing_cookie([("SAPISID", ""), ("PREF", "x")]));
+            assert!(has_complete_session_cookies([
+                ("SAPISID", "primary_sig"),
+                ("__Secure-3PSID", "sid_val"),
+            ]));
+            assert!(!has_complete_session_cookies([("SAPISID", "primary_sig")]));
+            assert!(!has_complete_session_cookies([("__Secure-3PSID", "sid_val")]));
+
+            // Reject non-ASCII or ASCII control characters in cookie names/values.
+            let filtered = build_cookie_header(
+                [
+                    ("BAD\r\nNAME", "val"),
+                    ("GOOD", "bad\nval"),
+                    ("NONASCII", "café"),
+                    ("SAPISID", "clean_sig"),
+                ],
+                [("SID", "clean_sid")],
+            );
+            assert_eq!(filtered, "SAPISID=clean_sig; SID=clean_sid");
+
+            let bloat = "x".repeat(6000);
+            let oversized = build_cookie_header(
+                [
+                    ("BLOAT_A", bloat.as_str()),
+                    ("BLOAT_B", bloat.as_str()),
+                    ("BLOAT_C", bloat.as_str()),
+                    ("SAPISID", "must_keep"),
+                    ("__Secure-3PSID", "also_keep"),
+                    ("__Secure-ROLLOUT_TOKEN", "rollout_keep"),
+                ],
+                [("LOGIN_INFO", "login_keep")],
+            );
+            assert!(oversized.len() <= MAX_COOKIE_HEADER_BYTES);
+            assert!(oversized.contains("SAPISID=must_keep"));
+            assert!(oversized.contains("__Secure-3PSID=also_keep"));
+            assert!(oversized.contains("__Secure-ROLLOUT_TOKEN=rollout_keep"));
+            assert!(oversized.contains("LOGIN_INFO=login_keep"));
+        }
+
+        #[test]
+        fn settled_session_cookies_detection() {
+            assert!(has_settled_session_cookies([
+                ("SAPISID", "sig"),
+                ("__Secure-3PSID", "sid"),
+                ("LOGIN_INFO", "info"),
+            ]));
+            assert!(has_settled_session_cookies([
+                ("__Secure-1PAPISID", "sig"),
+                ("SID", "sid"),
+                ("__Secure-1PSIDTS", "ts"),
+            ]));
+            assert!(has_settled_session_cookies([
+                ("SAPISID", "sig"),
+                ("SID", "sid"),
+                ("SIDCC", "cc"),
+            ]));
+            assert!(!has_settled_session_cookies([
+                ("SAPISID", "sig"),
+                ("__Secure-3PSID", "sid"),
+            ]));
+            assert!(!has_settled_session_cookies([
+                ("SAPISID", "sig"),
+                ("SID", "sid"),
+                ("LOGIN_INFO", ""),
+            ]));
+        }
+    }
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod desktop {
-    use std::collections::HashSet;
+    use super::shared::{
+        build_cookie_header, has_complete_session_cookies, has_settled_session_cookies, MUSIC,
+    };
     use std::path::PathBuf;
     use std::sync::{
         atomic::{AtomicBool, Ordering},
@@ -11,48 +261,7 @@ mod desktop {
     use std::time::Duration;
     use tauri::{webview::PageLoadEvent, Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
-const MUSIC: &str = "https://music.youtube.com/";
 const YOUTUBE: &str = "https://www.youtube.com/";
-const MAX_COOKIE_HEADER_BYTES: usize = 16_384;
-
-const AUTH_SIGNING_COOKIES: &[&str] = &["SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"];
-const SESSION_IDENTITY_COOKIES: &[&str] = &["SID", "__Secure-3PSID", "__Secure-1PSID"];
-const SETTLED_SESSION_COOKIES: &[&str] = &[
-    "LOGIN_INFO",
-    "SIDCC",
-    "__Secure-1PSIDTS",
-    "__Secure-3PSIDTS",
-];
-const PRIORITY_SESSION_COOKIES: &[&str] = &[
-    "SAPISID",
-    "__Secure-3PAPISID",
-    "__Secure-1PAPISID",
-    "SID",
-    "__Secure-3PSID",
-    "__Secure-1PSID",
-    "HSID",
-    "SSID",
-    "APISID",
-    "SIDCC",
-    "__Secure-3PSIDCC",
-    "__Secure-1PSIDCC",
-    "__Secure-3PSIDTS",
-    "__Secure-1PSIDTS",
-    "__Secure-1PSIDRTS",
-    "__Secure-3PSIDRTS",
-    "__Secure-YNID",
-    "OSID",
-    "__Secure-OSID",
-    "__Secure-ROLLOUT_TOKEN",
-    "__Secure-YEC",
-    "LOGIN_INFO",
-    "YSC",
-    "VISITOR_INFO1_LIVE",
-    "VISITOR_PRIVACY_METADATA",
-    "PREF",
-    "SOCS",
-    "CONSENT",
-];
 
 /// Persistent DPAPI-encrypted WebView2/WebKit auth profile directory, kept separate
 /// from the main app webview so remote login pages stay isolated and Sign Out can
@@ -171,114 +380,6 @@ fn allowed(url: &Url) -> bool {
             | "www.google.com"
             | "google.com"
     ) || is_regional_accounts_google(host)
-}
-
-fn valid_cookie_part(part: &str) -> bool {
-    part.is_ascii() && !part.bytes().any(|b| b.is_ascii_control())
-}
-
-fn build_cookie_header<'a>(
-    primary: impl IntoIterator<Item = (&'a str, &'a str)>,
-    fallback: impl IntoIterator<Item = (&'a str, &'a str)>,
-) -> String {
-    let mut seen = HashSet::new();
-    let mut pairs: Vec<(&'a str, &'a str)> = Vec::new();
-    for (name, value) in primary.into_iter().chain(fallback) {
-        if name.is_empty()
-            || !valid_cookie_part(name)
-            || !valid_cookie_part(value)
-            || !seen.insert(name)
-        {
-            continue;
-        }
-        pairs.push((name, value));
-    }
-
-    let full = pairs
-        .iter()
-        .map(|(name, value)| format!("{name}={value}"))
-        .collect::<Vec<_>>()
-        .join("; ");
-    if full.len() <= MAX_COOKIE_HEADER_BYTES {
-        return full;
-    }
-
-    let mut prioritized = Vec::new();
-    let mut rest = Vec::new();
-    for pair in pairs {
-        if PRIORITY_SESSION_COOKIES.contains(&pair.0) {
-            prioritized.push(pair);
-        } else {
-            rest.push(pair);
-        }
-    }
-
-    let mut out = String::new();
-    for (name, value) in prioritized.into_iter().chain(rest) {
-        let entry_len = name.len() + 1 + value.len();
-        let sep_len = if out.is_empty() { 0 } else { 2 };
-        if out.len() + sep_len + entry_len > MAX_COOKIE_HEADER_BYTES {
-            continue;
-        }
-        if !out.is_empty() {
-            out.push_str("; ");
-        }
-        out.push_str(name);
-        out.push('=');
-        out.push_str(value);
-    }
-    out
-}
-
-#[cfg(test)]
-fn has_auth_signing_cookie<'a>(cookies: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
-    cookies
-        .into_iter()
-        .any(|(name, value)| AUTH_SIGNING_COOKIES.contains(&name) && !value.is_empty())
-}
-
-fn has_complete_session_cookies<'a>(cookies: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
-    let mut has_signing = false;
-    let mut has_identity = false;
-    for (name, value) in cookies {
-        if value.is_empty() {
-            continue;
-        }
-        if AUTH_SIGNING_COOKIES.contains(&name) {
-            has_signing = true;
-        }
-        if SESSION_IDENTITY_COOKIES.contains(&name) {
-            has_identity = true;
-        }
-        if has_signing && has_identity {
-            return true;
-        }
-    }
-    false
-}
-
-fn has_settled_session_cookies<'a>(cookies: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
-    let mut has_signing = false;
-    let mut has_identity = false;
-    let mut has_settled = false;
-    for (name, value) in cookies {
-        if value.is_empty() {
-            continue;
-        }
-        if AUTH_SIGNING_COOKIES.contains(&name) {
-            has_signing = true;
-        }
-        if SESSION_IDENTITY_COOKIES.contains(&name) {
-            has_identity = true;
-        }
-        if SETTLED_SESSION_COOKIES.contains(&name) {
-            has_settled = true;
-        }
-        if has_signing && has_identity && has_settled {
-            return true;
-        }
-    }
-    false
 }
 
 fn read_login_cookie_header(window: &tauri::WebviewWindow) -> Result<String, String> {
@@ -567,43 +668,6 @@ mod tests {
     }
 
     #[test]
-    fn cookie_header_deduplicates_and_prioritizes_session_cookies_within_limit() {
-        let header = build_cookie_header(
-            [("SAPISID", "primary_sig"), ("PREF", "tz=UTC")],
-            [("SAPISID", "fallback_sig"), ("SID", "sid_val")],
-        );
-        assert_eq!(header, "SAPISID=primary_sig; PREF=tz=UTC; SID=sid_val");
-        assert!(has_auth_signing_cookie([("SAPISID", "primary_sig")]));
-        assert!(has_auth_signing_cookie([("__Secure-3PAPISID", "sig")]));
-        assert!(has_auth_signing_cookie([("__Secure-1PAPISID", "sig")]));
-        assert!(!has_auth_signing_cookie([("SAPISID", ""), ("PREF", "x")]));
-        assert!(has_complete_session_cookies([
-            ("SAPISID", "primary_sig"),
-            ("__Secure-3PSID", "sid_val"),
-        ]));
-        assert!(!has_complete_session_cookies([("SAPISID", "primary_sig")]));
-        assert!(!has_complete_session_cookies([("__Secure-3PSID", "sid_val")]));
-
-        let bloat = "x".repeat(6000);
-        let oversized = build_cookie_header(
-            [
-                ("BLOAT_A", bloat.as_str()),
-                ("BLOAT_B", bloat.as_str()),
-                ("BLOAT_C", bloat.as_str()),
-                ("SAPISID", "must_keep"),
-                ("__Secure-3PSID", "also_keep"),
-                ("__Secure-ROLLOUT_TOKEN", "rollout_keep"),
-            ],
-            [("LOGIN_INFO", "login_keep")],
-        );
-        assert!(oversized.len() <= MAX_COOKIE_HEADER_BYTES);
-        assert!(oversized.contains("SAPISID=must_keep"));
-        assert!(oversized.contains("__Secure-3PSID=also_keep"));
-        assert!(oversized.contains("__Secure-ROLLOUT_TOKEN=rollout_keep"));
-        assert!(oversized.contains("LOGIN_INFO=login_keep"));
-    }
-
-    #[test]
     fn login_profile_dir_is_absolute_and_isolated() {
         if let Some(dir) = login_profile_dir() {
             assert!(dir.is_absolute(), "Expected absolute dir: {dir:?}");
@@ -621,7 +685,7 @@ mod tests {
     }
 
     #[test]
-    fn signin_prompt_and_settled_cookies_detection() {
+    fn signin_prompt_url_detection() {
         for url in [
             "https://accounts.google.com/v3/signin/identifier",
             "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com%2F",
@@ -644,37 +708,109 @@ mod tests {
                 "Expected non-prompt URL: {url}"
             );
         }
-
-        assert!(has_settled_session_cookies([
-            ("SAPISID", "sig"),
-            ("__Secure-3PSID", "sid"),
-            ("LOGIN_INFO", "info"),
-        ]));
-        assert!(has_settled_session_cookies([
-            ("__Secure-1PAPISID", "sig"),
-            ("SID", "sid"),
-            ("__Secure-1PSIDTS", "ts"),
-        ]));
-        assert!(has_settled_session_cookies([
-            ("SAPISID", "sig"),
-            ("SID", "sid"),
-            ("SIDCC", "cc"),
-        ]));
-        assert!(!has_settled_session_cookies([
-            ("SAPISID", "sig"),
-            ("__Secure-3PSID", "sid"),
-        ]));
-        assert!(!has_settled_session_cookies([
-            ("SAPISID", "sig"),
-            ("SID", "sid"),
-            ("LOGIN_INFO", ""),
-        ]));
     }
 }
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
-const MOBILE_LOGIN_STUB_ERR: &str = "In-app mobile login sheet is wired in Phase 3";
+mod mobile {
+    use super::shared::{build_cookie_header, has_complete_session_cookies, MUSIC};
+    use std::sync::Arc;
+    use tauri_plugin_kokis_auth::KokisAuthExt;
+
+    pub(super) fn has_login_profile() -> bool {
+        // Mobile uses ephemeral isolated login sheets and relies on Keystore/Keychain
+        // SecretStore + Set-Cookie merge rather than a persistent desktop profile folder.
+        false
+    }
+
+    pub(super) fn clear_login_profile(app: &tauri::AppHandle) {
+        let _ = app.kokis_auth().clear_login_data();
+    }
+
+    pub(super) async fn begin_music_login(app: tauri::AppHandle) -> Result<(), String> {
+        tauri::async_runtime::spawn_blocking(move || app.kokis_auth().begin_login(MUSIC))
+            .await
+            .map_err(|_| "Login task failed".to_string())?
+    }
+
+    pub(super) async fn finish_music_login(
+        app: tauri::AppHandle,
+        account: tauri::State<'_, Arc<kyuutube_youtube_account::Account>>,
+    ) -> Result<(), String> {
+        let account = account.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+            let extracted = app.kokis_auth().extract_login_cookies()?;
+            let header = build_cookie_header(
+                extracted
+                    .music_cookies
+                    .iter()
+                    .map(|c| (c.name.as_str(), c.value.as_str())),
+                extracted
+                    .youtube_cookies
+                    .iter()
+                    .map(|c| (c.name.as_str(), c.value.as_str())),
+            );
+            let complete = has_complete_session_cookies(
+                header
+                    .split(';')
+                    .filter_map(|part| part.trim().split_once('=')),
+            );
+            if !complete {
+                return Err("Complete sign-in on YouTube Music before finishing".into());
+            }
+            account.save_music_session(header)?;
+            let _ = app.kokis_auth().close_login(false);
+            Ok(())
+        })
+        .await
+        .map_err(|_| "Login task failed".to_string())?
+    }
+
+    pub(super) async fn cancel_music_login(app: tauri::AppHandle) -> Result<(), String> {
+        tauri::async_runtime::spawn_blocking(move || app.kokis_auth().close_login(true))
+            .await
+            .map_err(|_| "Login cancel task failed".to_string())?
+    }
+
+    pub(super) async fn refresh_music_session(
+        app: &tauri::AppHandle,
+        account: &Arc<kyuutube_youtube_account::Account>,
+    ) -> Result<(), String> {
+        let app = app.clone();
+        let account = account.clone();
+        tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+            let Ok(extracted) = app.kokis_auth().extract_login_cookies() else {
+                return Err("Session expired; sign in again".into());
+            };
+            let header = build_cookie_header(
+                extracted
+                    .music_cookies
+                    .iter()
+                    .map(|c| (c.name.as_str(), c.value.as_str())),
+                extracted
+                    .youtube_cookies
+                    .iter()
+                    .map(|c| (c.name.as_str(), c.value.as_str())),
+            );
+            let complete = has_complete_session_cookies(
+                header
+                    .split(';')
+                    .filter_map(|part| part.trim().split_once('=')),
+            );
+            if !complete {
+                return Err("Session expired; sign in again".into());
+            }
+            account
+                .save_music_session(header)
+                .map_err(|_| "Session expired; sign in again".to_string())?;
+            let _ = app.kokis_auth().close_login(false);
+            Ok(())
+        })
+        .await
+        .map_err(|_| "Session refresh task failed".to_string())?
+    }
+}
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[allow(dead_code)]
@@ -695,7 +831,7 @@ pub fn has_login_profile() -> bool {
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub fn has_login_profile() -> bool {
-    false
+    mobile::has_login_profile()
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -705,7 +841,7 @@ pub fn clear_login_profile(app: &tauri::AppHandle) {
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub fn clear_login_profile(app: &tauri::AppHandle) {
-    let _ = app;
+    mobile::clear_login_profile(app)
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -717,8 +853,7 @@ pub async fn begin_music_login(app: tauri::AppHandle) -> Result<(), String> {
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn begin_music_login(app: tauri::AppHandle) -> Result<(), String> {
-    let _ = app;
-    Err(MOBILE_LOGIN_STUB_ERR.into())
+    mobile::begin_music_login(app).await
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -734,8 +869,7 @@ pub async fn refresh_music_session(
     app: &tauri::AppHandle,
     account: &std::sync::Arc<kyuutube_youtube_account::Account>,
 ) -> Result<(), String> {
-    let _ = (app, account);
-    Err(MOBILE_LOGIN_STUB_ERR.into())
+    mobile::refresh_music_session(app, account).await
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -753,8 +887,7 @@ pub async fn finish_music_login(
     app: tauri::AppHandle,
     account: tauri::State<'_, std::sync::Arc<kyuutube_youtube_account::Account>>,
 ) -> Result<(), String> {
-    let _ = (app, account);
-    Err(MOBILE_LOGIN_STUB_ERR.into())
+    mobile::finish_music_login(app, account).await
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -766,6 +899,5 @@ pub async fn cancel_music_login(app: tauri::AppHandle) -> Result<(), String> {
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn cancel_music_login(app: tauri::AppHandle) -> Result<(), String> {
-    let _ = app;
-    Err(MOBILE_LOGIN_STUB_ERR.into())
+    mobile::cancel_music_login(app).await
 }

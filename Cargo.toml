@@ -1,6 +1,6 @@
 [workspace]
-members = ["crates/audio-spike", "crates/kyuutube-core", "crates/youtube-account", "plugins/tauri-plugin-kokis-audio", "src-tauri"]
-default-members = ["crates/audio-spike", "crates/kyuutube-core", "crates/youtube-account", "plugins/tauri-plugin-kokis-audio", "src-tauri"]
+members = ["crates/audio-spike", "crates/kyuutube-core", "crates/youtube-account", "plugins/tauri-plugin-kokis-audio", "plugins/tauri-plugin-kokis-auth", "src-tauri"]
+default-members = ["crates/audio-spike", "crates/kyuutube-core", "crates/youtube-account", "plugins/tauri-plugin-kokis-audio", "plugins/tauri-plugin-kokis-auth", "src-tauri"]
 resolver = "2"
 
 [profile.release]

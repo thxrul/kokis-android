@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Merge these entries into the top-level <dict> of
+  src-tauri/gen/apple/kokis-mobile_iOS/Info.plist after running `cargo tauri ios init`.
+-->
+<dict>
+  <!-- Expose Documents/Kokis Mobile/ exported audio files in the iOS Files app ("On My iPhone"). -->
+  <key>UIFileSharingEnabled</key>
+  <true/>
+
+  <!-- Allow users to open exported audio files in place directly from the iOS Files app. -->
+  <key>LSSupportsOpeningDocumentsInPlace</key>
+  <true/>
+</dict>

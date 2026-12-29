@@ -32,6 +32,8 @@ use tauri::{Emitter, Manager, State};
 #[cfg(any(target_os = "android", target_os = "ios"))]
 use tauri_plugin_kokis_audio::{KokisAudioExt, MobileAudioEngine};
 use tauri_plugin_kokis_audio::NowPlayingMetadata;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+use tauri_plugin_kokis_auth::{ExportFileRequest, KokisAuthExt, MobileSecretStore};
 
 const COLLECTION_FRESH_SECS: u64 = 1_800;
 const LYRICS_FRESH_SECS: u64 = 604_800;
@@ -1845,6 +1847,7 @@ fn make_throttled_progress_emitter<'a>(
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn user_downloads_export_dir() -> Result<PathBuf, String> {
     let home = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
@@ -1855,6 +1858,23 @@ fn user_downloads_export_dir() -> Result<PathBuf, String> {
     std::fs::create_dir_all(&dir)
         .map_err(|_| "Could not create Downloads\\Kokis Player folder")?;
     Ok(dir)
+}
+
+#[cfg_attr(
+    not(any(target_os = "android", target_os = "ios", test)),
+    allow(dead_code)
+)]
+fn mime_type_for_audio_ext(ext: &str) -> &'static str {
+    let normalized = ext.trim().trim_start_matches('.');
+    if normalized.eq_ignore_ascii_case("m4a") || normalized.eq_ignore_ascii_case("mp4") {
+        "audio/mp4"
+    } else if normalized.eq_ignore_ascii_case("webm") || normalized.eq_ignore_ascii_case("opus") {
+        "audio/webm"
+    } else if normalized.eq_ignore_ascii_case("mp3") {
+        "audio/mpeg"
+    } else {
+        "application/octet-stream"
+    }
 }
 
 fn unique_export_path(dir: &std::path::Path, file_name: &str) -> Result<PathBuf, String> {
@@ -1880,6 +1900,7 @@ fn unique_export_path(dir: &std::path::Path, file_name: &str) -> Result<PathBuf,
     Err("Too many duplicate files in Downloads folder".into())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn copy_file_atomically(src: &std::path::Path, dest: &std::path::Path) -> Result<u64, String> {
     let parent = dest
         .parent()
@@ -2024,6 +2045,7 @@ async fn download_track(
     result
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 async fn download_track_direct(
     app: tauri::AppHandle,
@@ -2152,6 +2174,207 @@ async fn download_track_direct(
         emit_download_detail(&app, &id, downloaded.bytes, Some(downloaded.bytes), "completed", Some(&final_name), None);
         Ok(DirectDownloadResult {
             path: dest.to_string_lossy().into_owned(),
+            file_name: final_name,
+            bytes: downloaded.bytes,
+            sha256: downloaded.sha256,
+        })
+    })
+    .await
+    .map_err(|_| "Direct download task failed")?
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+async fn download_track_direct(
+    app: tauri::AppHandle,
+    account: State<'_, Arc<Account>>,
+    core: State<'_, Arc<CoreState>>,
+    audio: State<'_, Arc<Audio>>,
+    id: String,
+) -> Result<DirectDownloadResult, String> {
+    safe_track_id(&id)?;
+    let account = account.inner().clone();
+    let core = core.inner().clone();
+    let audio = audio.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        struct StagedFileGuard(PathBuf);
+        impl Drop for StagedFileGuard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+
+        if !audio.try_begin_download(&id) {
+            return Err("Download already in progress".into());
+        }
+        let _lease = DownloadLease { audio: audio.clone(), id: id.clone() };
+        emit_download_progress(&app, &id, 0, None, "starting");
+
+        if let Some(local_path) = core.downloads.local_path_for(&id) {
+            if !core.downloads.verify_integrity(&id)? {
+                let err = "Saved download is damaged. Remove it and download again.".to_string();
+                emit_download_detail(&app, &id, 0, None, "error", None, Some(&err));
+                return Err(err);
+            }
+            if let Some(cached) = core
+                .downloads
+                .overview()
+                .items
+                .into_iter()
+                .find(|item| item.track.id == id)
+            {
+                let ext = local_path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("m4a");
+                let suggested_name = kyuutube_core::downloads::sanitize_export_filename(
+                    &cached.track.artist,
+                    &cached.track.title,
+                    ext,
+                );
+                let bytes = std::fs::metadata(&local_path)
+                    .map(|m| m.len())
+                    .unwrap_or(cached.bytes);
+                let export = match app.kokis_auth().export_file(ExportFileRequest {
+                    source_path: local_path.to_string_lossy().into_owned(),
+                    suggested_name: suggested_name.clone(),
+                    mime_type: mime_type_for_audio_ext(ext).to_string(),
+                }) {
+                    Ok(resp) => resp,
+                    Err(err) => {
+                        emit_download_detail(&app, &id, 0, None, "error", None, Some(&err));
+                        return Err(err);
+                    }
+                };
+                if !export.exported {
+                    let err = "Export was cancelled".to_string();
+                    emit_download_detail(&app, &id, 0, None, "error", None, Some(&err));
+                    return Err(err);
+                }
+                let display_path = export
+                    .display_path
+                    .unwrap_or_else(|| suggested_name.clone());
+                emit_download_detail(
+                    &app,
+                    &id,
+                    bytes,
+                    Some(bytes),
+                    "completed",
+                    Some(&suggested_name),
+                    None,
+                );
+                return Ok(DirectDownloadResult {
+                    path: display_path,
+                    file_name: suggested_name,
+                    bytes,
+                    sha256: cached.sha256,
+                });
+            }
+        }
+
+        let staging_dir = core.data_dir.join("exports");
+        std::fs::create_dir_all(&staging_dir)
+            .map_err(|_| "Could not create export staging folder")?;
+
+        let quality = audio_quality_from_str(&core.settings.get_audio_fx().quality);
+        let mut last_err = None;
+        let mut completed: Option<(
+            PathBuf,
+            String,
+            String,
+            kyuutube_audio_spike::DownloadedMedia,
+        )> = None;
+        for attempt in 0..4usize {
+            let stream = match account.resolve_music_stream_attempt(id.clone(), quality, attempt) {
+                Ok(s) => s,
+                Err(err) => {
+                    last_err = Some(err);
+                    break;
+                }
+            };
+            let audio_ext = stream.audio_ext.clone();
+            let base_name = kyuutube_core::downloads::sanitize_export_filename(
+                &stream.track.artist,
+                &stream.track.title,
+                &audio_ext,
+            );
+            let staged_path = unique_export_path(&staging_dir, &base_name)?;
+            let final_name = staged_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or("Invalid export file name")?
+                .to_string();
+            let account_ref = account.clone();
+            let id_ref = id.clone();
+            let refresh_attempt = Arc::new(AtomicUsize::new(attempt + 1));
+            let refresh: kyuutube_audio_spike::StreamRefreshFn = Arc::new(move || {
+                let next = refresh_attempt.fetch_add(1, Ordering::SeqCst);
+                account_ref
+                    .resolve_music_stream_attempt(id_ref.clone(), quality, next)
+                    .map(|s| s.media)
+            });
+            let mut on_progress = make_throttled_progress_emitter(&app, &id);
+            match stream.media.download_to_file_with_progress_and_refresh(
+                &staged_path,
+                kyuutube_audio_spike::MAX_DOWNLOAD_BYTES_HARD_CAP,
+                Some(refresh),
+                &mut on_progress,
+            ) {
+                Ok(d) => {
+                    completed = Some((staged_path, final_name, audio_ext, d));
+                    break;
+                }
+                Err(err) if err.contains("HTTP 403") && attempt + 1 < 4 => {
+                    let _ = std::fs::remove_file(&staged_path);
+                    last_err = Some(err);
+                    continue;
+                }
+                Err(err) => {
+                    let _ = std::fs::remove_file(&staged_path);
+                    emit_download_detail(&app, &id, 0, None, "error", None, Some(&err));
+                    return Err(err);
+                }
+            }
+        }
+        let (staged_path, final_name, audio_ext, downloaded) = match completed {
+            Some(done) => done,
+            None => {
+                let err = last_err.unwrap_or_else(|| "Download failed".into());
+                emit_download_detail(&app, &id, 0, None, "error", None, Some(&err));
+                return Err(err);
+            }
+        };
+        let _staged_cleanup = StagedFileGuard(staged_path.clone());
+        let export = match app.kokis_auth().export_file(ExportFileRequest {
+            source_path: staged_path.to_string_lossy().into_owned(),
+            suggested_name: final_name.clone(),
+            mime_type: mime_type_for_audio_ext(&audio_ext).to_string(),
+        }) {
+            Ok(resp) => resp,
+            Err(err) => {
+                emit_download_detail(&app, &id, 0, None, "error", None, Some(&err));
+                return Err(err);
+            }
+        };
+        if !export.exported {
+            let err = "Export was cancelled".to_string();
+            emit_download_detail(&app, &id, 0, None, "error", None, Some(&err));
+            return Err(err);
+        }
+        let display_path = export
+            .display_path
+            .unwrap_or_else(|| final_name.clone());
+        emit_download_detail(
+            &app,
+            &id,
+            downloaded.bytes,
+            Some(downloaded.bytes),
+            "completed",
+            Some(&final_name),
+            None,
+        );
+        Ok(DirectDownloadResult {
+            path: display_path,
             file_name: final_name,
             bytes: downloaded.bytes,
             sha256: downloaded.sha256,
@@ -2438,15 +2661,19 @@ fn serve_kyuuart_request(
 pub fn run() {
     #[cfg(target_os = "windows")]
     configure_windows_webview2_gpu_acceleration();
-    let account = Arc::new(
-        Account::new(publisher_client()).expect("Secure Google client could not initialize"),
-    );
-    let prewarm_account = account.clone();
-    let _ = std::thread::Builder::new()
-        .name("visitor-prewarm".into())
-        .spawn(move || {
-            prewarm_account.prewarm_visitor_data();
-        });
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let account = {
+        let account = Arc::new(
+            Account::new(publisher_client()).expect("Secure Google client could not initialize"),
+        );
+        let prewarm_account = account.clone();
+        let _ = std::thread::Builder::new()
+            .name("visitor-prewarm".into())
+            .spawn(move || {
+                prewarm_account.prewarm_visitor_data();
+            });
+        account
+    };
     let audio = Arc::new(Audio::new());
     let sleep_wakeup = Arc::new(SleepTimerWakeup::new());
 
@@ -2466,6 +2693,7 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_kokis_audio::init())
+        .plugin(tauri_plugin_kokis_auth::init())
         .register_asynchronous_uri_scheme_protocol(
         "kyuuart",
         move |_ctx, request, responder| {
@@ -2492,12 +2720,24 @@ pub fn run() {
                 }
             }
         })
-        .manage(core);
+        .manage(core)
+        .manage(account);
 
     builder
         .setup(move |app| {
             #[cfg(any(target_os = "android", target_os = "ios"))]
             {
+                let secret_store = MobileSecretStore::new(app.kokis_auth().clone());
+                let account = Arc::new(
+                    Account::with_store(publisher_client(), Box::new(secret_store))
+                        .map_err(|e| format!("Secure Google client could not initialize: {e}"))?,
+                );
+                let prewarm_account = account.clone();
+                let _ = std::thread::Builder::new()
+                    .name("visitor-prewarm".into())
+                    .spawn(move || prewarm_account.prewarm_visitor_data());
+                app.manage(account);
+
                 let data_dir = app
                     .path()
                     .app_local_data_dir()
@@ -2530,7 +2770,6 @@ pub fn run() {
             Ok(())
         })
         .manage(audio)
-        .manage(account)
         .manage(sleep_wakeup)
         .invoke_handler(|invoke| {
             if invoke.message.webview().label() != "main" {
@@ -2739,6 +2978,18 @@ mod tests {
         assert_eq!(compute_progress_percent(300, Some(200)), Some(100));
         assert_eq!(compute_progress_percent(50, None), None);
         assert_eq!(compute_progress_percent(50, Some(0)), None);
+    }
+
+    #[test]
+    fn mime_type_for_audio_ext_maps_known_and_unknown_extensions() {
+        assert_eq!(mime_type_for_audio_ext("m4a"), "audio/mp4");
+        assert_eq!(mime_type_for_audio_ext(".M4A"), "audio/mp4");
+        assert_eq!(mime_type_for_audio_ext("mp4"), "audio/mp4");
+        assert_eq!(mime_type_for_audio_ext("webm"), "audio/webm");
+        assert_eq!(mime_type_for_audio_ext(".opus"), "audio/webm");
+        assert_eq!(mime_type_for_audio_ext("MP3"), "audio/mpeg");
+        assert_eq!(mime_type_for_audio_ext("flac"), "application/octet-stream");
+        assert_eq!(mime_type_for_audio_ext(""), "application/octet-stream");
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

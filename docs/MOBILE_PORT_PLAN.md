@@ -113,15 +113,17 @@ flowchart TD
   - Wired `kokis-audio://remote-action` lockscreen/Bluetooth event handling in `web/shell.js` (`handleRemoteAudioAction`).
   - Host and Android `aarch64-linux-android` cross-compile verified; on-device Android Emulator and iOS Simulator runtime smoke testing remains pending Phase 5 `tauri android/ios init`.
 
-### Phase 3 — Secure Credential Storage & In-App Mobile Login
-- **Android Keystore `SecretStore` (Kotlin -> Rust FFI/plugin)**:
-  - Encrypt session payload with AES-256-GCM key held in `AndroidKeyStore`; inject into `Account::with_store`.
-  - Implement isolated **WebView login Activity/Sheet** (ephemeral cookie store, cleared on cancel/finish, zero `JavascriptInterface` bridges to Tauri IPC). Read verified cookies natively and hand straight to Rust.
-- **iOS Keychain `SecretStore` (Swift -> Rust FFI/plugin)**:
-  - Store session data in Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`); inject into `Account::with_store`.
-  - Implement isolated **`WKWebView` login sheet** with non-persistent `WKWebsiteDataStore`; extract verified session cookies natively without exposing them to app JS.
-- **Offline downloads & storage UX**:
-  - Route downloads to app-private sandboxed storage (`app_local_data_dir`) with optional user export via Android SAF / iOS `UIDocumentPickerViewController`.
+### Phase 3 — Secure Credential Storage & In-App Mobile Login *(Implemented — host & Android ARM64 cross-compile verified; on-device Keystore/Keychain & login sheet smoke pending Phase 5 `tauri android/ios init`)*
+- **Android Keystore `SecretStore` & isolated WebView login (`plugins/tauri-plugin-kokis-auth/android/`)**:
+  - Encrypts session payloads with an AES-256-GCM key held in `AndroidKeyStore` (with AAD and zero plaintext fallback), bridged to Rust `Account::with_store` via `MobileSecretStore`.
+  - Isolated native **WebView login sheet** (ephemeral cookie store cleared on cancel/sign-out, strict HTTPS login host allowlist, zero `addJavascriptInterface` bridges to Tauri IPC); extracts verified cookies natively into Rust and emits cookie-free `login-ready` -> `music-login-ready`.
+- **iOS Keychain `SecretStore` & isolated `WKWebView` login (`plugins/tauri-plugin-kokis-auth/ios/`)**:
+  - Stores session data in Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, no iCloud sync, no plaintext fallback), bridged to Rust `Account::with_store` via `MobileSecretStore`.
+  - Isolated **`WKWebView` login sheet** backed by `WKWebsiteDataStore.nonPersistent()` (strict HTTPS login host allowlist, zero `WKScriptMessageHandler` bridges to app JS); extracts verified session cookies natively into Rust.
+- **Rust auth plugin & mobile export wiring (`plugins/tauri-plugin-kokis-auth/`, `src-tauri/src/lib.rs`, `src-tauri/src/session_login.rs`)**:
+  - Shared cross-platform `session_login::shared` cookie sanitization and prioritized header builder; replaced all Phase 1 `MOBILE_LOGIN_STUB_ERR` stubs with `tauri_plugin_kokis_auth::KokisAuthExt`.
+  - Mobile `Account` initialized in `.setup()` with `Account::with_store(publisher_client(), Box::new(MobileSecretStore::new(...)))` while keeping desktop `Account::new` untouched.
+  - Offline downloads stay in app-private sandboxed storage (`app_local_data_dir`), while mobile `download_track_direct` exports verified audio files through `tauri-plugin-kokis-auth`'s native Android MediaStore / iOS Files exporter.
 
 ### Phase 4 — Platform-Native Polish, Gestures & Ecosystem Integrations
 - **Android (Material 3 Expressive)**:

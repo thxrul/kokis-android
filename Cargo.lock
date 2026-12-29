@@ -2147,6 +2147,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-kokis-audio",
+ "tauri-plugin-kokis-auth",
  "webbrowser",
  "webkit2gtk",
 ]
@@ -4288,6 +4289,18 @@ dependencies = [
  "tauri",
  "tauri-plugin",
  "url",
+]
+
+[[package]]
+name = "tauri-plugin-kokis-auth"
+version = "0.1.0"
+dependencies = [
+ "kyuutube-youtube-account",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "zeroize",
 ]
 
 [[package]]
