@@ -330,6 +330,66 @@ jobs:
         run: |
           set -euo pipefail
 
+          # Work around upstream tauri-apps/tauri#14453 on Xcode 26 + Intel macOS:
+          # cargo-mobile2 passes a named simulator destination (or no destination) to
+          # `xcodebuild archive`, causing Xcode 26 to fall back to `Any iOS Device`
+          # (iphoneos) where x86_64 is excluded and ARCHS becomes empty. Rewrite only
+          # `archive` calls to pass explicit generic archive destinations.
+          REAL_XCODEBUILD="$(command -v xcodebuild)"
+          SHIM_DIR="${RUNNER_TEMP}/xcodebuild-shim"
+          mkdir -p "$SHIM_DIR"
+          cat > "${SHIM_DIR}/xcodebuild" <<'PY'
+          #!/usr/bin/env python3
+          import os, sys
+
+          real_xcodebuild = os.environ["KOKIS_REAL_XCODEBUILD"]
+          args = sys.argv[1:]
+
+          if "archive" in args:
+              sdk = None
+              for i, arg in enumerate(args):
+                  if arg == "-sdk" and i + 1 < len(args):
+                      sdk = args[i + 1]
+                      break
+              if sdk in ("iphonesimulator", "iphoneos"):
+                  cleaned = []
+                  i = 0
+                  while i < len(args):
+                      if args[i] == "-destination" and i + 1 < len(args):
+                          i += 2
+                          continue
+                      if args[i] == "-quiet":
+                          i += 1
+                          continue
+                      cleaned.append(args[i])
+                      i += 1
+                  if sdk == "iphonesimulator":
+                      rewritten = [
+                          "-destination",
+                          "generic/platform=iOS Simulator",
+                          *cleaned,
+                          "SUPPORTED_PLATFORMS=iphonesimulator",
+                          "ONLY_ACTIVE_ARCH=NO",
+                      ]
+                  else:
+                      rewritten = [
+                          "-destination",
+                          "generic/platform=iOS",
+                          *cleaned,
+                          "SUPPORTED_PLATFORMS=iphoneos",
+                          "ARCHS=arm64",
+                          "ONLY_ACTIVE_ARCH=NO",
+                      ]
+                  sys.stderr.write(f"[xcodebuild-wrapper] sdk={sdk} args={rewritten}\n")
+                  sys.stderr.flush()
+                  args = rewritten
+
+          os.execv(real_xcodebuild, [real_xcodebuild, *args])
+          PY
+          chmod +x "${SHIM_DIR}/xcodebuild"
+          export KOKIS_REAL_XCODEBUILD="$REAL_XCODEBUILD"
+          export PATH="${SHIM_DIR}:${PATH}"
+
           # 1. Unsigned iOS Simulator app bundle (.zip) via official Tauri CLI
           #    On macos-15-intel (x86_64), cargo-mobile2 targets x86_64-apple-ios for Simulator.
           cargo tauri ios build --target x86_64 --no-sign --ci
