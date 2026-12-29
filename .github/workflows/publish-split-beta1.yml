@@ -1,0 +1,61 @@
+name: Publish Split Beta 1 Android Release (One-Shot)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Copy verified Android Beta 1 assets from thxrul/kokis-ios and publish
+        run: |
+          set -euo pipefail
+          mkdir -p android-assets
+          gh release download v0.1.0-beta.1 -R thxrul/kokis-ios --dir android-assets \
+            -p 'KokisMobile-0.1.0-beta.1-android-universal-beta.apk' \
+            -p 'KokisMobile-0.1.0-beta.1-android-app-universal-release.aab' \
+            -p 'BUILD_INFO-android.json'
+          (
+            cd android-assets
+            LC_ALL=C ls -1 | sort | xargs sha256sum > ../SHA256SUMS.txt
+            mv ../SHA256SUMS.txt SHA256SUMS.txt
+            sha256sum --check SHA256SUMS.txt
+          )
+          cat > notes.md <<'EOF'
+          # Kokis Android v0.1.0-beta.1 (Beta 1)
+
+          First public beta release of **Kokis Android** — a native YouTube Music client for Android built with **Rust**, **Tauri v2**, and **Material 3**.
+
+          - **Material 3 UI:** Material You dynamic colors, API 33+ predictive back, swipe gestures, and adaptive layouts.
+          - **Audio & Security:** **Media3 / ExoPlayer** background service + `DynamicsProcessing` 10-band EQ, **Android Keystore** AES-256-GCM credential storage, isolated WebView login, and Android Auto browse tree.
+          - **iOS:** See [`thxrul/kokis-ios`](https://github.com/thxrul/kokis-ios) for the Liquid Glass iOS app.
+
+          ## Installation (Android 7.0+ / API 24+)
+          1. Download `KokisMobile-0.1.0-beta.1-android-universal-beta.apk` (universal `arm64-v8a` / `armeabi-v7a` / `x86_64`).
+          2. Verify its digest against `SHA256SUMS.txt`.
+          3. Install on your device (enable **Install unknown apps** if prompted). This beta APK is signed with an ephemeral beta key — uninstall prior builds signed with a different key before upgrading. An `.aab` bundle is also included for `bundletool` / Play Store testing.
+
+          ## Assets
+          - `BUILD_INFO-android.json`
+          - `KokisMobile-0.1.0-beta.1-android-app-universal-release.aab`
+          - `KokisMobile-0.1.0-beta.1-android-universal-beta.apk`
+          - `SHA256SUMS.txt`
+
+          > Compiled from pre-split commit `02b7d7e64608755eacdacb5847aa0e1df9cebcc2` (Android CI run `52610377368`).
+          EOF
+          gh release create v0.1.0-beta.1 android-assets/* \
+            -R "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Kokis Android v0.1.0-beta.1 (Beta 1)" \
+            --notes-file notes.md \
+            --prerelease \
+            --latest=false
+          mkdir -p verify-dl
+          gh release download v0.1.0-beta.1 -R "${{ github.repository }}" --dir verify-dl
+          (cd verify-dl && sha256sum --check SHA256SUMS.txt)
