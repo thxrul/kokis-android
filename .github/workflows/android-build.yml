@@ -38,11 +38,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up OpenJDK 17
+      - name: Set up OpenJDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -59,7 +59,7 @@ jobs:
           set -euo pipefail
           python3 -m pip install --disable-pip-version-check Pillow PyYAML
 
-      - name: Install Android platform 35, build-tools 35.0.0, and NDK 27.2.12479018
+      - name: Install Android platforms 35/36, build-tools 35.0.0/36.0.0, and NDK 27.2.12479018
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -78,7 +78,9 @@ jobs:
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
             "platform-tools" \
             "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "platforms;android-36" \
             "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "build-tools;36.0.0" \
             "ndk;${ANDROID_NDK_VERSION}"
           NDK_DIR="${SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
           if [ ! -d "$NDK_DIR" ]; then
@@ -182,43 +184,6 @@ jobs:
           cargo tauri android init --ci
           python3 tools/configure_mobile_project.py --android
 
-      - name: Run Android plugin Kotlin JVM unit tests
-        run: |
-          set -euo pipefail
-          (
-            cd src-tauri/gen/android
-            chmod +x gradlew
-            mapfile -t TASKS < <(python3 - <<'PY'
-          import re
-          from pathlib import Path
-
-          targets = [
-              "tauri-plugin-kokis-audio",
-              "tauri-plugin-kokis-auth",
-              "tauri-plugin-kokis-platform",
-          ]
-          settings_texts = []
-          for candidate in ("settings.gradle", "settings.gradle.kts", "tauri.settings.gradle"):
-              p = Path(candidate)
-              if p.is_file():
-                  settings_texts.append(p.read_text(encoding="utf-8", errors="ignore"))
-          combined = "\n".join(settings_texts)
-          included = re.findall(r"include\s*\(?['\"]:([^'\"\n]+)['\"]", combined)
-          tasks = []
-          for name in targets:
-              matched = next((inc for inc in included if inc == name or name in inc), None)
-              if matched:
-                  tasks.append(f":{matched}:testDebugUnitTest")
-          if not tasks:
-              tasks = [f":{name}:testDebugUnitTest" for name in targets]
-          for t in tasks:
-              print(t)
-          PY
-            )
-            echo "Running Gradle unit tests: ${TASKS[*]}"
-            ./gradlew "${TASKS[@]}" --no-daemon
-          )
-
       - name: Configure ephemeral Android release keystore (when signing secrets are present)
         id: signing
         env:
@@ -287,6 +252,43 @@ jobs:
             cargo tauri android build --apk --target aarch64 --target armv7 --target x86_64
             cargo tauri android build --aab --target aarch64 --target armv7 --target x86_64
           fi
+
+      - name: Run Android plugin Kotlin JVM unit tests
+        run: |
+          set -euo pipefail
+          (
+            cd src-tauri/gen/android
+            chmod +x gradlew
+            mapfile -t TASKS < <(python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          targets = [
+              "tauri-plugin-kokis-audio",
+              "tauri-plugin-kokis-auth",
+              "tauri-plugin-kokis-platform",
+          ]
+          settings_texts = []
+          for candidate in ("settings.gradle", "settings.gradle.kts", "tauri.settings.gradle"):
+              p = Path(candidate)
+              if p.is_file():
+                  settings_texts.append(p.read_text(encoding="utf-8", errors="ignore"))
+          combined = "\n".join(settings_texts)
+          included = re.findall(r"include\s*\(?['\"]:([^'\"\n]+)['\"]", combined)
+          tasks = []
+          for name in targets:
+              matched = next((inc for inc in included if inc == name or name in inc), None)
+              if matched:
+                  tasks.append(f":{matched}:testDebugUnitTest")
+          if not tasks:
+              tasks = [f":{name}:testDebugUnitTest" for name in targets]
+          for t in tasks:
+              print(t)
+          PY
+            )
+            echo "Running Gradle unit tests: ${TASKS[*]}"
+            ./gradlew "${TASKS[@]}" --no-daemon
+          )
 
       - name: Package and verify Android release bundle
         env:
@@ -377,6 +379,7 @@ jobs:
             "${ARTIFACTS[@]}"
 
           python3 tools/package_mobile_release.py --verify dist/android
+          ls -lh dist/android
 
       - name: Upload Android build artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
