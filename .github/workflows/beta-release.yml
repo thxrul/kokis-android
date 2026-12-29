@@ -96,7 +96,9 @@ jobs:
 
           (
             cd release-assets
-            LC_ALL=C ls -1 | sort | xargs sha256sum > SHA256SUMS.txt
+            rm -f SHA256SUMS.txt
+            LC_ALL=C ls -1 | sort | xargs sha256sum > ../SHA256SUMS.txt
+            mv ../SHA256SUMS.txt SHA256SUMS.txt
             sha256sum --check SHA256SUMS.txt
           )
 

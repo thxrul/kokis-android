@@ -59,15 +59,23 @@ jobs:
           set -euo pipefail
           python3 -m pip install --disable-pip-version-check Pillow PyYAML
 
-      - name: Set up Android SDK and NDK 27.2.12479018
-        uses: android-actions/setup-android@v3
-
       - name: Install Android platform 35, build-tools 35.0.0, and NDK 27.2.12479018
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager \
+          SDKMANAGER=""
+          if [ -x "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under ${SDK_ROOT}/cmdline-tools" >&2
+            exit 1
+          fi
+          echo "Using sdkmanager: ${SDKMANAGER}"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
             "platform-tools" \
             "platforms;android-${ANDROID_COMPILE_SDK}" \
             "build-tools;${ANDROID_BUILD_TOOLS}" \
@@ -77,6 +85,10 @@ jobs:
             echo "Android NDK ${ANDROID_NDK_VERSION} missing at ${NDK_DIR}" >&2
             exit 1
           fi
+          {
+            echo "$(dirname "$SDKMANAGER")"
+            echo "${SDK_ROOT}/platform-tools"
+          } >> "$GITHUB_PATH"
           {
             echo "ANDROID_HOME=${SDK_ROOT}"
             echo "ANDROID_SDK_ROOT=${SDK_ROOT}"

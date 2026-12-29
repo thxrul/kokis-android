@@ -62,24 +62,39 @@ jobs:
           key: kokis-ci-verify-rust-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: kokis-ci-verify-rust-${{ runner.os }}-
 
-      - name: Set up Android SDK command-line tools
-        uses: android-actions/setup-android@v3
-
       - name: Install Android NDK 27.2.12479018
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER=""
+          if [ -x "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
           NDK_DIR="${SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
           if [ ! -d "$NDK_DIR" ]; then
-            yes | sdkmanager --licenses >/dev/null || true
-            sdkmanager "ndk;${ANDROID_NDK_VERSION}"
+            if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+              echo "sdkmanager not found under ${SDK_ROOT}/cmdline-tools" >&2
+              exit 1
+            fi
+            echo "Using sdkmanager: ${SDKMANAGER}"
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "ndk;${ANDROID_NDK_VERSION}"
           fi
           if [ ! -d "$NDK_DIR" ]; then
             echo "Android NDK ${ANDROID_NDK_VERSION} not found at ${NDK_DIR}" >&2
             exit 1
           fi
+          if [ -n "$SDKMANAGER" ]; then
+            echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          fi
+          if [ -d "${SDK_ROOT}/platform-tools" ]; then
+            echo "${SDK_ROOT}/platform-tools" >> "$GITHUB_PATH"
+          fi
           {
             echo "ANDROID_HOME=${SDK_ROOT}"
+            echo "ANDROID_SDK_ROOT=${SDK_ROOT}"
             echo "ANDROID_NDK_HOME=${NDK_DIR}"
             echo "NDK_HOME=${NDK_DIR}"
           } >> "$GITHUB_ENV"
