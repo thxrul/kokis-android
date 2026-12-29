@@ -250,6 +250,23 @@ function createHarness(responses = {}, { connected = true, guest = false } = {})
     window_close: null,
     get_artwork: null,
     set_track_liked: ({ liked }) => liked,
+    platform_haptic: null,
+    platform_system_appearance: {
+      materialYouSeedHex: null,
+      materialYouPrimaryHex: null,
+      materialYouSecondaryHex: null,
+      materialYouTertiaryHex: null,
+      dynamicTypeScale: 1.0,
+      reducedTransparency: false,
+      reducedMotion: false,
+      nativeGlassAvailable: false,
+      darkMode: true,
+    },
+    platform_set_system_bars: null,
+    platform_configure_liquid_glass: { applied: false, nativeGlassAvailable: false },
+    platform_set_can_go_back: null,
+    platform_share_track: { shared: false },
+    platform_sync_automotive: null,
   };
 
   class FakeCustomEvent {
@@ -287,6 +304,7 @@ function createHarness(responses = {}, { connected = true, guest = false } = {})
     localStorage: {
       getItem: (k) => (storage.has(k) ? storage.get(k) : null),
       setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
     },
     setInterval: (fn, ms) => { const id = ++timerSeq; timers.set(id, { fn, ms }); return id; },
     clearInterval: (id) => { timers.delete(id); },
@@ -2940,5 +2958,322 @@ test('Phase 2 handleRemoteAudioAction dispatches play/pause/toggle/next/previous
   // Verify shell.js subscribes to kokis-audio://remote-action when Tauri event.listen exists
   assert.match(shellSrc, /listenFn\(['"]kokis-audio:\/\/remote-action['"]/);
 });
+
+test('Phase 4 settings design toggle switches Auto / Material 3 / Liquid Glass, updates localStorage, aria-pressed, and iOS native glass', async () => {
+  const ui = createHarness({
+    get_platform_info: { os: 'ios', is_mobile: true, default_design: 'liquid-glass', audio_backend: 'avplayer-proxy' },
+    platform_configure_liquid_glass: ({ enabled }) => ({ applied: Boolean(enabled), nativeGlassAvailable: true }),
+  });
+  await tick();
+  await tick();
+
+  const group = ui.get('design-system-group');
+  const autoBtn = group.children.find((b) => b.dataset.designChoice === 'auto');
+  const m3Btn = group.children.find((b) => b.dataset.designChoice === 'material3');
+  const lgBtn = group.children.find((b) => b.dataset.designChoice === 'liquid-glass');
+
+  assert.equal(ui.doc.documentElement.dataset.platform, 'ios');
+  assert.equal(ui.doc.documentElement.dataset.design, 'liquid-glass');
+  assert.equal(autoBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(m3Btn.getAttribute('aria-pressed'), 'false');
+  assert.equal(lgBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(ui.doc.documentElement.dataset.nativeGlass, 'true');
+
+  // Switch to Material 3 -> stores override, switches data-design, disables native glass, triggers selection haptic
+  m3Btn.onclick();
+  await tick();
+  assert.equal(ui.storage.get('kokis.designOverride'), 'material3');
+  assert.equal(ui.doc.documentElement.dataset.design, 'material3');
+  assert.equal(m3Btn.getAttribute('aria-pressed'), 'true');
+  assert.equal(autoBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(ui.doc.documentElement.dataset.nativeGlass, undefined);
+  assert.ok(ui.calls.some((c) => c.command === 'platform_configure_liquid_glass' && c.args.enabled === false));
+  assert.ok(ui.calls.some((c) => c.command === 'platform_haptic' && c.args.style === 'selection'));
+
+  // Switch to Liquid Glass explicitly
+  lgBtn.onclick();
+  await tick();
+  assert.equal(ui.storage.get('kokis.designOverride'), 'liquid-glass');
+  assert.equal(ui.doc.documentElement.dataset.design, 'liquid-glass');
+  assert.equal(lgBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(ui.doc.documentElement.dataset.nativeGlass, 'true');
+
+  // Switch back to Auto -> clears override and restores platform default (liquid-glass on iOS)
+  autoBtn.onclick();
+  await tick();
+  assert.equal(ui.storage.has('kokis.designOverride'), false);
+  assert.equal(ui.doc.documentElement.dataset.design, 'liquid-glass');
+  assert.equal(autoBtn.getAttribute('aria-pressed'), 'true');
+
+  // On desktop, triggerHaptic does NOT issue platform_haptic IPC calls
+  const desktop = createHarness();
+  await tick();
+  desktop.win.__KYUUTUBE_SHELL__.triggerHaptic('selection');
+  desktop.win.__KYUUTUBE_SHELL__.setDesignPreference('liquid-glass');
+  await tick();
+  assert.equal(desktop.doc.documentElement.dataset.design, 'liquid-glass');
+  assert.equal(desktop.calls.some((c) => c.command === 'platform_haptic'), false);
+});
+
+test('Phase 4 predictive back stack unwinds all 10 layers in exact order and syncs platform_set_can_go_back', async () => {
+  const track = { id: 'bck12345678', title: 'Back Track', artist: 'Back Artist', duration_text: '3:00' };
+  const ui = createHarness({
+    get_platform_info: { os: 'android', is_mobile: true, default_design: 'material3', audio_backend: 'media3-proxy' },
+    play_music: track,
+    browse_album: { id: 'MPREb_back1', title: 'Back Album', artist: 'Band', year: '2025', thumbnail_url: null, tracks: [track] },
+    queue_state: { items: [track], current_index: 0, shuffle: false, repeat: 'off' },
+  });
+  await tick();
+  await tick();
+
+  const shell = ui.win.__KYUUTUBE_SHELL__;
+  assert.equal(shell.computeCanGoBack(), false);
+
+  // Stack up every layer:
+  // (9) non-home view -> first test opening detail on home, plus non-home view later
+  await ui.win.__KYUUTUBE_PLAYER__.playTrack(track);
+  await tick();
+
+  // Open detail view on home (8)
+  ui.get('detail-view').hidden = false;
+  ui.get('home-signed-in').hidden = true;
+  // Open queue drawer (7)
+  shell.toggleQueueDrawer(true);
+  // Open fullscreen Now Playing sheet (6), cover fullscreen (5), lyrics focus (4), sheet queue (3)
+  await shell.openNowPlayingSheet();
+  shell.setSheetCoverFullscreen(true);
+  shell.setSheetLyricsFocus(true);
+  shell.toggleSheetQueue(true);
+  // Open dialogs (2): About, History, Settings
+  ui.get('about-dialog').showModal();
+  shell.openHistoryWindow();
+  shell.openSettingsWindow('appearance');
+  // Open track context menu (1)
+  shell.openTrackContextMenu({ clientX: 20, clientY: 20, preventDefault() {}, stopPropagation() {} }, track, {});
+  await tick();
+
+  assert.equal(shell.computeCanGoBack(), true);
+  assert.ok(ui.calls.some((c) => c.command === 'platform_set_can_go_back' && c.args.canGoBack === true));
+
+  // Step 1: Context menu
+  assert.equal(shell.handleMobileBackNavigation(), true);
+  assert.equal(ui.get('track-context-menu').hidden, true);
+  assert.equal(shell.isSettingsWindowOpen(), true);
+
+  // Step 2a: Settings window
+  assert.equal(shell.handleMobileBackNavigation(), true);
+  assert.equal(shell.isSettingsWindowOpen(), false);
+  assert.equal(shell.isHistoryWindowOpen(), true);
+
+  // Step 2b: History window
+  assert.equal(shell.handleMobileBackNavigation(), true);
+  assert.equal(shell.isHistoryWindowOpen(), false);
+  assert.equal(ui.get('about-dialog').open, true);
+
+  // Step 2c: About dialog
+  assert.equal(shell.handleMobileBackNavigation(), true);
+  assert.equal(ui.get('about-dialog').open, false);
+  assert.equal(shell.isSheetQueueOpen(), true);
+
+  // Step 3: Fullscreen sheet queue
+  assert.equal(shell.handleMobileBackNavigation(), true);
+  assert.equal(shell.isSheetQueueOpen(), false);
+  assert.equal(shell.isSheetLyricsFocus(), true);
+
+  // Step 4: Lyrics focus
+  assert.equal(shell.handleMobileBackNavigation(), true);
+  assert.equal(shell.isSheetLyricsFocus(), false);
+  assert.equal(shell.isSheetCoverFullscreen(), true);
+
+  // Step 5: Cover fullscreen
+  assert.equal(shell.handleMobileBackNavigation(), true);
+  assert.equal(shell.isSheetCoverFullscreen(), false);
+  assert.equal(ui.get('now-playing-sheet').open, true);
+
+  // Step 6: Fullscreen Now Playing sheet
+  assert.equal(shell.handleMobileBackNavigation(), true);
+  assert.equal(ui.get('now-playing-sheet').open, false);
+  assert.equal(shell.isQueueDrawerOpen(), true);
+
+  // Step 7: Queue drawer
+  assert.equal(shell.handleMobileBackNavigation(), true);
+  assert.equal(shell.isQueueDrawerOpen(), false);
+  assert.equal(ui.get('detail-view').hidden, false);
+
+  // Step 8: Detail view on home
+  assert.equal(shell.handleMobileBackNavigation(), true);
+  assert.equal(ui.get('detail-view').hidden, true);
+  assert.equal(shell.computeCanGoBack(), false);
+
+  // Step 9: Navigate to non-home view (library), then back to home
+  shell.navigateTo('library');
+  await tick();
+  assert.equal(shell.getActiveView(), 'library');
+  assert.equal(shell.computeCanGoBack(), true);
+  assert.equal(shell.handleMobileBackNavigation(), true);
+  assert.equal(shell.getActiveView(), 'home');
+  assert.equal(shell.computeCanGoBack(), false);
+
+  // Step 10: At root home, returns false so Android predictive back exits the app
+  assert.equal(shell.handleMobileBackNavigation(), false);
+  const backCalls = ui.calls.filter((c) => c.command === 'platform_set_can_go_back');
+  assert.equal(backCalls[backCalls.length - 1].args.canGoBack, false);
+});
+
+test('Phase 4 applySystemAppearance handles Android Material You seed, Dynamic Type clamping, system bars, and iOS native glass', async () => {
+  // 1. Android: Material You seed + Dynamic Type clamping + system bar contrast sync
+  const android = createHarness({
+    get_platform_info: { os: 'android', is_mobile: true, default_design: 'material3', audio_backend: 'media3-proxy' },
+    settings_get: {
+      theme: 'dark', contrast: 'standard', palette: 'violet', dynamic_colors: true,
+      audio_fx: { eq_enabled: false, eq_preset: 'flat', eq_bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], tempo: 1.0, pitch: 1.0, normalize: false, skip_silence: false, gapless: true, quality: 'high' },
+    },
+  });
+  await tick();
+  await tick();
+  const aShell = android.win.__KYUUTUBE_SHELL__;
+
+  // Pure blue Material You seed (#1e88e5) harmonizes to ocean palette + custom OKLCH accent hue; scale 2.2 clamps to 1.5
+  await aShell.applySystemAppearance({ materialYouSeedHex: '#1e88e5', dynamicTypeScale: 2.2, reducedTransparency: false });
+  assert.equal(android.doc.documentElement.style.getPropertyValue('--kyuu-dynamic-type-scale'), '1.5');
+  assert.equal(android.doc.documentElement.dataset.palette, 'ocean');
+  assert.equal(android.doc.documentElement.dataset.customAccent, 'true');
+  const blueHue = Number(android.doc.documentElement.style.getPropertyValue('--kyuu-accent-hue'));
+  assert.ok(blueHue >= 230 && blueHue <= 280, `Expected blue OKLCH hue around 255, got ${blueHue}`);
+
+  // Scale underflow clamps to 0.85
+  await aShell.applySystemAppearance({ materialYouSeedHex: '#1e88e5', dynamicTypeScale: 0.4 });
+  assert.equal(android.doc.documentElement.style.getPropertyValue('--kyuu-dynamic-type-scale'), '0.85');
+
+  // Active track dynamic accent takes priority over Material You wallpaper seed
+  aShell.setDynamicAccent({ hue: 150, palette: 'forest' });
+  assert.equal(android.doc.documentElement.dataset.palette, 'forest');
+  assert.equal(android.doc.documentElement.style.getPropertyValue('--kyuu-accent-hue'), '150');
+
+  // Switching theme to light syncs edge-to-edge system bars with darkIcons: true
+  const lightBtn = android.get('theme-mode-group').children.find((b) => b.dataset.themeChoice === 'light');
+  lightBtn.onclick();
+  await tick();
+  assert.ok(android.calls.some((c) => c.command === 'platform_set_system_bars' && c.args.darkIcons === true));
+
+  // 2. iOS: native Liquid Glass toggles data-native-glass="true" and respects reducedTransparency
+  const ios = createHarness({
+    get_platform_info: { os: 'ios', is_mobile: true, default_design: 'liquid-glass', audio_backend: 'avplayer-proxy' },
+    platform_configure_liquid_glass: ({ enabled }) => ({ applied: Boolean(enabled), nativeGlassAvailable: true }),
+  });
+  await tick();
+  await tick();
+  const iShell = ios.win.__KYUUTUBE_SHELL__;
+
+  await iShell.applySystemAppearance({ dynamicTypeScale: 1.2, reducedTransparency: false });
+  assert.equal(ios.doc.documentElement.style.getPropertyValue('--kyuu-dynamic-type-scale'), '1.2');
+  assert.equal(ios.doc.documentElement.dataset.nativeGlass, 'true');
+
+  await iShell.applySystemAppearance({ dynamicTypeScale: 1.2, reducedTransparency: true });
+  assert.equal(ios.doc.documentElement.dataset.nativeGlass, undefined);
+  const glassCalls = ios.calls.filter((c) => c.command === 'platform_configure_liquid_glass');
+  assert.equal(glassCalls[glassCalls.length - 1].args.enabled, false);
+});
+
+test('Phase 4 swipe gestures dismiss Now Playing sheet on swipe-down and skip tracks on mini-player swipe-left/right', async () => {
+  const track1 = { id: 'swp00000001', title: 'Swipe One', artist: 'Band' };
+  const track2 = { id: 'swp00000002', title: 'Swipe Two', artist: 'Band' };
+  const track0 = { id: 'swp00000000', title: 'Swipe Zero', artist: 'Band' };
+  const ui = createHarness({
+    get_platform_info: { os: 'ios', is_mobile: true, default_design: 'liquid-glass', audio_backend: 'avplayer-proxy' },
+    play_music: ({ id }) => (id === track2.id ? track2 : (id === track0.id ? track0 : track1)),
+    play_next: () => track2,
+    play_previous: () => track0,
+  });
+  await tick();
+  await ui.win.__KYUUTUBE_PLAYER__.playTrack(track1);
+  await tick();
+
+  const shell = ui.win.__KYUUTUBE_SHELL__;
+  await shell.openNowPlayingSheet();
+  assert.equal(ui.get('now-playing-sheet').open, true);
+
+  // Shallow or horizontal swipe does NOT dismiss sheet
+  assert.equal(shell.handleSheetSwipeGesture(0, 60), false);
+  assert.equal(shell.handleSheetSwipeGesture(100, 100), false);
+  assert.equal(ui.get('now-playing-sheet').open, true);
+
+  // Vertical downward swipe (dy >= 88 && dy > |dx| * 1.4) dismisses sheet
+  assert.equal(shell.handleSheetSwipeGesture(10, 110), true);
+  assert.equal(ui.get('now-playing-sheet').open, false);
+
+  // Mini-player swipe left -> play_next + selection haptic
+  assert.equal(await shell.handleMiniPlayerSwipeGesture(-90, 10), 'next');
+  await tick();
+  assert.ok(ui.calls.some((c) => c.command === 'play_next'));
+  assert.ok(ui.calls.some((c) => c.command === 'play_music' && c.args.id === track2.id));
+
+  // Mini-player swipe right -> play_previous
+  assert.equal(await shell.handleMiniPlayerSwipeGesture(90, -10), 'previous');
+  await tick();
+  assert.ok(ui.calls.some((c) => c.command === 'play_previous'));
+  assert.ok(ui.calls.some((c) => c.command === 'play_music' && c.args.id === track0.id));
+
+  // Vertical or short swipe on mini-player is ignored
+  assert.equal(await shell.handleMiniPlayerSwipeGesture(30, 0), null);
+  assert.equal(await shell.handleMiniPlayerSwipeGesture(80, 70), null);
+});
+
+test('Phase 4 shareTrackNative validates track IDs and handleAutomotivePlay dispatches track/playlist/album playback', async () => {
+  const track = { id: 'dQw4w9WgXcQ', title: 'Never Gonna Give You Up', artist: 'Rick Astley' };
+  const plTrack = { id: 'trk00000099', title: 'Car Song', artist: 'Car Artist' };
+  const ui = createHarness({
+    get_platform_info: { os: 'android', is_mobile: true, default_design: 'material3', audio_backend: 'media3-proxy' },
+    platform_share_track: { shared: true },
+    play_music: ({ id }) => (id === plTrack.id ? plTrack : track),
+    local_playlists_list: [{ id: 'pl_car_1', name: 'Drive Mix', tracks: [plTrack] }],
+    browse_album: { id: 'MPREb_car', title: 'Car Album', artist: 'Driver', year: '2026', thumbnail_url: null, tracks: [track] },
+  });
+  await tick();
+
+  const shell = ui.win.__KYUUTUBE_SHELL__;
+
+  // Valid track builds canonical music.youtube.com URL and calls platform_share_track
+  const shareRes = await shell.shareTrackNative(track);
+  assert.deepEqual(shareRes, { shared: true });
+  assert.ok(ui.calls.some((c) => (
+    c.command === 'platform_share_track' &&
+    c.args.title === track.title &&
+    c.args.artist === track.artist &&
+    c.args.url === 'https://music.youtube.com/watch?v=dQw4w9WgXcQ'
+  )));
+
+  // Malformed track ID is rejected without calling IPC
+  const shareCountBefore = ui.calls.filter((c) => c.command === 'platform_share_track').length;
+  assert.equal(await shell.shareTrackNative({ id: '../evil', title: 'Bad', artist: 'X' }), null);
+  assert.equal(await shell.shareTrackNative(null), null);
+  assert.equal(ui.calls.filter((c) => c.command === 'platform_share_track').length, shareCountBefore);
+
+  // Automotive track playback
+  assert.equal(await shell.handleAutomotivePlay({ id: 'dQw4w9WgXcQ', kind: 'track' }), true);
+  await tick();
+  assert.ok(ui.calls.some((c) => c.command === 'play_music' && c.args.id === 'dQw4w9WgXcQ'));
+
+  // Automotive local playlist playback
+  assert.equal(await shell.handleAutomotivePlay({ id: 'pl_car_1', kind: 'playlist' }), true);
+  await tick();
+  assert.ok(ui.calls.some((c) => c.command === 'queue_set' && c.args.tracks[0].id === plTrack.id));
+  assert.ok(ui.calls.some((c) => c.command === 'play_music' && c.args.id === plTrack.id));
+
+  // Automotive album playback
+  assert.equal(await shell.handleAutomotivePlay({ id: 'MPREb_car', kind: 'album' }), true);
+  await tick();
+  assert.ok(ui.calls.some((c) => c.command === 'browse_album' && c.args.browseId === 'MPREb_car'));
+
+  // Invalid automotive payloads are safely ignored
+  assert.equal(await shell.handleAutomotivePlay(null), false);
+  assert.equal(await shell.handleAutomotivePlay({ id: 'bad-id', kind: 'track' }), false);
+
+  // Verify shell.js subscribes to all 3 kokis-platform://* event channels
+  assert.match(shellSrc, /listenFn\(['"]kokis-platform:\/\/appearance-changed['"]/);
+  assert.match(shellSrc, /listenFn\(['"]kokis-platform:\/\/back-requested['"]/);
+  assert.match(shellSrc, /listenFn\(['"]kokis-platform:\/\/automotive-play['"]/);
+});
+
 
 

@@ -125,15 +125,15 @@ flowchart TD
   - Mobile `Account` initialized in `.setup()` with `Account::with_store(publisher_client(), Box::new(MobileSecretStore::new(...)))` while keeping desktop `Account::new` untouched.
   - Offline downloads stay in app-private sandboxed storage (`app_local_data_dir`), while mobile `download_track_direct` exports verified audio files through `tauri-plugin-kokis-auth`'s native Android MediaStore / iOS Files exporter.
 
-### Phase 4 — Platform-Native Polish, Gestures & Ecosystem Integrations
-- **Android (Material 3 Expressive)**:
-  - Extract **Material You** wallpaper seed palette (`Monet` / `dynamicColorScheme`) and optionally blend with cover-art accent colors.
-  - Implement **predictive back** (`OnBackInvokedCallback`) closing context menus -> fullscreen queue -> lyrics focus -> fullscreen player -> detail view -> exiting app.
-  - Tune haptic feedback, edge-to-edge system bar icon contrast (`WindowInsetsController`), adaptive tablet/foldable rail layout (`>= 600dp`), and Android Auto media browser tree.
-- **iOS (Liquid Glass)**:
-  - Optional native `UIGlassEffect` (iOS 26+) / `UIVisualEffectView` underlay behind the floating WebView tab bar and mini-player capsule while gracefully falling back to `web/liquid-glass.css` optical layers on earlier iOS versions or reduced transparency.
-  - Swipe-down dismiss gesture on fullscreen `#now-playing-sheet`, native `UIImpactFeedbackGenerator` haptics, Dynamic Type scaling hooks, **CarPlay** (`CPNowPlayingTemplate` + `CPListTemplate`), and Share Sheet integration.
-  - Add a Settings toggle to switch `kokis.designOverride` (`material3` vs `liquid-glass`) for testing or user preference.
+### Phase 4 — Platform-Native Polish, Gestures & Ecosystem Integrations *(Implemented — host & Android ARM64 cross-compile verified; on-device Emulator/Auto & iOS Simulator/CarPlay runtime smoke pending Phase 5 `tauri android/ios init`)*
+- **Android (Material 3 Expressive — `plugins/tauri-plugin-kokis-platform/android/`)**:
+  - Extracts **Material You** wallpaper seed palette (`system_accent{1,2,3}_500` on API 31+, graceful nulls on API 24–30) and blends cleanly with cover-art accent colors in `web/shell.js` (`applySystemAppearance` + OKLCH `rgbToOklch` / `nearestPaletteForHue`).
+  - Implemented **predictive back** (`KokisBackNavigationController`: API 33+ `OnBackInvokedCallback` registered only when `canGoBack == true`, API 24–32 `OnBackPressedCallback` fallback) unwinding context menus -> dialogs -> fullscreen queue -> lyrics focus -> cover fullscreen -> fullscreen player -> queue drawer -> detail view -> non-home views -> native exit (`handleMobileBackNavigation` / `platform_set_can_go_back`).
+  - Wired zero-permission haptic feedback (`decorView.performHapticFeedback`), edge-to-edge system bar icon contrast (`WindowInsetsControllerCompat` via `platform_set_system_bars`), adaptive tablet/foldable rail layout (`@media (min-width: 600px)` anchored to `env(safe-area-inset-top)`), native Share Sheet (`Intent.ACTION_SEND`), and **Android Auto** media browser tree (`KokisAutoBrowseTree` synced via `platform_sync_automotive`).
+- **iOS (Liquid Glass — `plugins/tauri-plugin-kokis-platform/ios/`)**:
+  - Optional native `UIGlassEffect` (iOS 26+ runtime dispatch) / `UIVisualEffectView` underlay (`KokisLiquidGlassBackdrop`) pinned behind `WKWebView`'s floating capsule zone (`platform_configure_liquid_glass` + `html[data-design="liquid-glass"][data-native-glass="true"]`), gracefully falling back to `web/liquid-glass.css` optical layers on earlier iOS versions, `blur="off"`, `contrast="high"`, or Reduce Transparency.
+  - Added swipe-down dismiss gesture on fullscreen `#now-playing-sheet` (with `.sheet-drag-handle` pill and `.sheet-dragging` zero-transition tracking) and horizontal mini-player swipe track skip, native `UIImpactFeedbackGenerator` / `UISelectionFeedbackGenerator` haptics, Dynamic Type scaling (`--kyuu-dynamic-type-scale` clamped `0.85..=1.5`), **CarPlay** (`KokisCarPlayManager` / `KokisCarPlaySceneDelegate` with `CPTabBarTemplate`, `CPListTemplate`, `CPNowPlayingTemplate`), and native Share Sheet (`UIActivityViewController`).
+  - Added **Interface style** Settings toggle (`#design-system-group`: `Auto` / `Material 3` / `Liquid Glass`) persisting `kokis.designOverride` and synchronizing `data-design` and native iOS glass live.
 
 ### Phase 5 — Performance Profiling, Release Signing & CI/CD Distribution
 - **Performance targets**:

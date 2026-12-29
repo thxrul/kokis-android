@@ -19,6 +19,7 @@ serde_json = "1.0"
 tauri = { version = "2.12", features = [] }
 tauri-plugin-kokis-audio = { path = "../plugins/tauri-plugin-kokis-audio" }
 tauri-plugin-kokis-auth = { path = "../plugins/tauri-plugin-kokis-auth" }
+tauri-plugin-kokis-platform = { path = "../plugins/tauri-plugin-kokis-platform" }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 webbrowser = "1"

@@ -888,3 +888,39 @@ test('Phase 1 mobile shell: viewport-fit=cover, default material3 design, strict
   assert.match(css, /#now-playing-sheet\.lyrics-focus\.focus-bar-visible #sheet-focus-bar/);
 });
 
+test('Phase 4 mobile polish: design toggle, sheet drag handle, Dynamic Type, >=600px mobile rail, and iOS native glass underlay', () => {
+  const liquidGlassCss = readFileSync(new URL('../web/liquid-glass.css', import.meta.url), 'utf8');
+
+  // Interface style segmented toggle inside Settings Appearance pane
+  const appearancePane = indexHtml.match(/<section id="settings-pane-appearance"[\s\S]*?(?=<section id="settings-pane-layout")/);
+  assert.ok(appearancePane, 'Expected #settings-pane-appearance');
+  assert.match(appearancePane[0], /id="design-system-group"[^>]+role="group"/);
+  assert.match(appearancePane[0], /data-design-choice="auto"/);
+  assert.match(appearancePane[0], /data-design-choice="material3"/);
+  assert.match(appearancePane[0], /data-design-choice="liquid-glass"/);
+
+  // Non-interactive swipe-down drag handle pill inside #now-playing-sheet
+  const sheetMarkup = indexHtml.match(/<dialog id="now-playing-sheet"[\s\S]*?<\/dialog>/);
+  assert.ok(sheetMarkup, 'Expected #now-playing-sheet dialog');
+  assert.match(sheetMarkup[0], /<div class="sheet-drag-handle" aria-hidden="true"><\/div>/);
+
+  // Dynamic Type CSS variable on :root and mobile scaling rules
+  assert.match(css, /--kyuu-dynamic-type-scale:\s*1;/);
+  assert.match(css, /html\[data-platform="android"\],\s*html\[data-platform="ios"\]\s*\{[^}]*font-size:\s*calc\(100%\s*\*\s*var\(--kyuu-dynamic-type-scale,\s*1\)\);/s);
+
+  // Sheet drag handle hidden by default on desktop, visible on mobile, plus smooth .sheet-dragging override
+  assert.match(css, /\.sheet-drag-handle\s*\{[^}]*display:\s*none;[^}]*border-radius:\s*var\(--md-sys-shape-corner-full\);[^}]*background:\s*var\(--md-sys-color-outline-variant\);/s);
+  assert.match(css, /html\[data-platform="android"\] \.sheet-drag-handle,\s*html\[data-platform="ios"\] \.sheet-drag-handle\s*\{\s*display:\s*block;\s*\}/);
+  assert.match(css, /#now-playing-sheet\.sheet-dragging,[\s\S]*?transition:\s*none;/);
+
+  // Tablet / foldable >= 600px mobile rail anchored to safe-area-inset-top with zero titlebar offset
+  assert.match(css, /@media\s*\(min-width:\s*600px\)\s*\{[\s\S]*?html\[data-platform="android"\] \.app-nav,\s*html\[data-platform="ios"\] \.app-nav\s*\{[^}]*top:\s*env\(safe-area-inset-top,\s*0px\);/s);
+
+  // Liquid Glass native underlay sync, luminous drag handle, and spring press scale
+  assert.match(liquidGlassCss, /html\[data-design="liquid-glass"\] \.sheet-drag-handle\s*\{[^}]*border-radius:\s*var\(--lg-radius-capsule\)/s);
+  assert.match(liquidGlassCss, /html\[data-design="liquid-glass"\]\[data-native-glass="true"\]\s*\{/);
+  assert.match(liquidGlassCss, /html\[data-design="liquid-glass"\]\[data-native-glass="true"\] \.app-nav,[\s\S]*?backdrop-filter:\s*none;/);
+  assert.match(liquidGlassCss, /transform:\s*scale\(0\.96\)/);
+});
+
+

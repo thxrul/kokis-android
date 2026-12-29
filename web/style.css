@@ -203,6 +203,7 @@
   --kyuu-bg-brightness: 1;
   --md-lyrics-active-glow: 0 0 24px color-mix(in srgb, var(--md-sys-color-primary) 52%, transparent), 0 0 8px color-mix(in srgb, var(--md-lyrics-fg) 32%, transparent);
   --kyuu-lyrics-glow: 1;
+  --kyuu-dynamic-type-scale: 1;
   --md-glass-surface: rgba(31, 29, 36, 0.68);
   --md-glass-surface-strong: rgba(25, 23, 30, 0.80);
   --md-glass-border: rgba(230, 224, 233, 0.08);
@@ -7936,11 +7937,58 @@ body.is-scrolling .app-main {
 html[data-platform="android"],
 html[data-platform="ios"] {
   --titlebar-height: 0px;
+  font-size: calc(100% * var(--kyuu-dynamic-type-scale, 1));
+}
+
+html[data-platform="android"][data-font-scale="90"],
+html[data-platform="ios"][data-font-scale="90"] {
+  font-size: calc(90% * var(--kyuu-dynamic-type-scale, 1));
+}
+
+html[data-platform="android"][data-font-scale="100"],
+html[data-platform="ios"][data-font-scale="100"] {
+  font-size: calc(100% * var(--kyuu-dynamic-type-scale, 1));
+}
+
+html[data-platform="android"][data-font-scale="110"],
+html[data-platform="ios"][data-font-scale="110"] {
+  font-size: calc(110% * var(--kyuu-dynamic-type-scale, 1));
+}
+
+html[data-platform="android"][data-font-scale="115"],
+html[data-platform="ios"][data-font-scale="115"] {
+  font-size: calc(115% * var(--kyuu-dynamic-type-scale, 1));
 }
 
 html[data-platform="android"] #app-titlebar,
 html[data-platform="ios"] #app-titlebar {
   display: none;
+}
+
+.sheet-drag-handle {
+  display: none;
+  position: absolute;
+  top: calc(var(--md-sys-spacing-2) + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: 36px;
+  height: 4px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-outline-variant);
+  opacity: 0.72;
+  z-index: 12;
+  pointer-events: none;
+}
+
+html[data-platform="android"] .sheet-drag-handle,
+html[data-platform="ios"] .sheet-drag-handle {
+  display: block;
+}
+
+#now-playing-sheet.sheet-dragging,
+#now-playing-sheet.immersive-sheet[open].sheet-dragging {
+  transition: none;
+  transform: translate3d(0, var(--sheet-drag-y, 0px), 0);
 }
 
 html[data-platform="android"] .top-bar,
@@ -8020,5 +8068,57 @@ html[data-platform="android"] .play-pause-btn {
 html[data-platform="android"] .nav-indicator,
 html[data-platform="android"] .nav-btn-sm .nav-indicator {
   border-radius: var(--md-sys-shape-corner-full);
+}
+
+@media (min-width: 600px) {
+  html[data-platform="android"] .app-nav,
+  html[data-platform="ios"] .app-nav {
+    top: env(safe-area-inset-top, 0px);
+    bottom: env(safe-area-inset-bottom, 0px);
+    left: calc(var(--md-sys-spacing-3) + env(safe-area-inset-left, 0px));
+    height: auto;
+    max-height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--player-bar-height) - var(--md-sys-spacing-5));
+    margin-top: var(--md-sys-spacing-3);
+    padding-bottom: var(--md-sys-spacing-2);
+    transform: translate3d(0, 0, 0);
+  }
+
+  html[data-platform="android"][data-sidebar-position="right"] .app-nav,
+  html[data-platform="ios"][data-sidebar-position="right"] .app-nav {
+    left: auto;
+    right: calc(var(--md-sys-spacing-3) + env(safe-area-inset-right, 0px));
+    transform: translate3d(0, 0, 0);
+  }
+
+  html[data-platform="android"] .app-workspace,
+  html[data-platform="ios"] .app-workspace {
+    padding-left: calc(var(--nav-rail-width) + var(--md-sys-spacing-4) + env(safe-area-inset-left, 0px));
+  }
+
+  html[data-platform="android"][data-sidebar-position="right"] .app-workspace,
+  html[data-platform="ios"][data-sidebar-position="right"] .app-workspace {
+    padding-left: 0;
+    padding-right: calc(var(--nav-rail-width) + var(--md-sys-spacing-4) + env(safe-area-inset-right, 0px));
+  }
+
+  html[data-platform="android"] #music-player.now-playing-bar,
+  html[data-platform="ios"] #music-player.now-playing-bar {
+    bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  html[data-platform="android"] .app-main,
+  html[data-platform="ios"] .app-main {
+    padding-bottom: calc(var(--player-bar-height) + env(safe-area-inset-bottom, 0px) + var(--md-sys-spacing-7));
+  }
+
+  html[data-platform="android"] .queue-drawer,
+  html[data-platform="ios"] .queue-drawer {
+    bottom: calc(var(--player-bar-height) + env(safe-area-inset-bottom, 0px) + var(--md-sys-spacing-3));
+  }
+
+  html[data-platform="android"] .md3-snackbar,
+  html[data-platform="ios"] .md3-snackbar {
+    bottom: calc(var(--player-bar-height) + env(safe-area-inset-bottom, 0px) + var(--md-sys-spacing-4));
+  }
 }
 

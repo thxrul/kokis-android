@@ -376,6 +376,12 @@
               <button class="seg-btn" type="button" data-contrast-choice="medium" aria-pressed="false">Medium</button>
               <button class="seg-btn" type="button" data-contrast-choice="high" aria-pressed="false">High (AAA)</button>
             </div>
+            <p class="muted">Interface style</p>
+            <div id="design-system-group" class="segmented-row" role="group" aria-label="Interface style">
+              <button class="seg-btn" type="button" data-design-choice="auto" aria-pressed="true">Auto</button>
+              <button class="seg-btn" type="button" data-design-choice="material3" aria-pressed="false">Material 3</button>
+              <button class="seg-btn" type="button" data-design-choice="liquid-glass" aria-pressed="false">Liquid Glass</button>
+            </div>
             <div class="color-accent-unified" aria-label="Color and accent customization">
               <div class="color-accent-header">
                 <p class="muted">Color &amp; accent</p>
@@ -843,6 +849,7 @@
 
   <!-- ==================== FULL-SCREEN IMMERSIVE LYRICS OVERLAY ==================== -->
   <dialog id="now-playing-sheet" class="immersive-sheet" aria-labelledby="sheet-title">
+    <div class="sheet-drag-handle" aria-hidden="true"></div>
     <div id="sheet-backdrop" class="sheet-backdrop" aria-hidden="true"></div>
     <div class="sheet-art-stage" aria-hidden="true">
       <div id="sheet-art" class="sheet-art">♪</div>

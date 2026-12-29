@@ -222,6 +222,14 @@
   let qaTooltipBound = false;
   let qaRendering = false;
   let contextMenuBound = false;
+  let lastPlatformInfo = { os: 'desktop', is_mobile: false, default_design: 'material3', audio_backend: 'libmpv' };
+  let lastSystemAppearance = null;
+  let materialYouAccent = null;
+  let systemReducedTransparency = false;
+  let lastSystemBarsKey = '';
+  let lastCanGoBack = null;
+  let lastNativeGlassKey = '';
+  let automotiveSyncTimer = null;
   const authCacheKey = () => `${connected ? '1' : '0'}:${guest ? '1' : '0'}`;
 
   let settingsState = {
@@ -1307,7 +1315,9 @@
     const ds = document.documentElement.dataset;
     const dynamicEnabled = Boolean(settingsState.dynamic_colors);
     const animatedCovers = settingsState.animated_covers !== false;
-    const activeDynamic = dynamicEnabled && dynamicAccentState ? dynamicAccentState : null;
+    const activeDynamic = dynamicEnabled
+      ? (dynamicAccentState || (getCurrentPlatform() === 'android' ? materialYouAccent : null))
+      : null;
     const effectivePalette = activeDynamic && VALID_PALETTES.has(activeDynamic.palette) ? activeDynamic.palette : palette;
     const effectiveHue = activeDynamic && Number.isFinite(Number(activeDynamic.hue))
       ? ((Math.round(Number(activeDynamic.hue)) % 360) + 360) % 360
@@ -1404,6 +1414,7 @@
 
     updatePressedGroup('theme-mode-group', 'themeChoice', theme);
     updatePressedGroup('contrast-group', 'contrastChoice', contrast);
+    updatePressedGroup('design-system-group', 'designChoice', getStoredDesignPreference());
     updatePressedGroup('palette-group', 'paletteChoice', accentHue === null ? palette : '__custom__');
     updatePressedGroup('scrubber-style-group', 'scrubberChoice', scrubber);
     updatePressedGroup('bg-style-group', 'bgStyleChoice', bgStyle);
@@ -1424,6 +1435,10 @@
     updatePressedGroup('fullscreen-art-style-group', 'fullscreenArtChoice', fullscreenArtStyle);
     renderQuickAccessDock();
     syncDetailPinButton();
+    syncSystemBars(theme === 'light');
+    if (getCurrentPlatform() === 'ios') {
+      syncNativeLiquidGlass();
+    }
     const currentTrack = window.__KYUUTUBE_PLAYER__?.getState?.().currentTrack;
     syncAppBgArt(currentTrack && currentTrack.thumbnail_url);
     if (currentTrack && animatedCovers) resolveAnimatedCover(currentTrack);
@@ -1799,12 +1814,14 @@
     syncModalOpenState();
     selectSettingsTab(tab || activeSettingsTab);
     loadSettingsAndFx();
+    syncCanGoBack();
   }
 
   function closeSettingsWindow() {
     const dialog = $('settings-window');
     if (dialog && dialog.open === true) dialog.close?.();
     syncModalOpenState();
+    syncCanGoBack();
   }
 
   function isHistoryWindowOpen() {
@@ -1825,25 +1842,31 @@
       if (closeBtn) closeBtn.focus?.();
     }
     syncModalOpenState();
+    syncCanGoBack();
   }
 
   function closeHistoryWindow() {
     const dialog = $('history-window');
     if (dialog && dialog.open === true) dialog.close?.();
     syncModalOpenState();
+    syncCanGoBack();
   }
 
   function navigateTo(view) {
     if (view === 'settings') {
+      triggerHaptic('selection');
       openSettingsWindow();
       return;
     }
     if (view === 'history') {
+      triggerHaptic('selection');
       openHistoryWindow();
       return;
     }
     if (!VIEWS.includes(view)) return;
+    const changed = activeView !== view;
     activeView = view;
+    if (changed) triggerHaptic('selection');
     for (const v of VIEWS) {
       if (v === 'settings') continue;
       const panel = $(`view-${v}`);
@@ -1855,6 +1878,7 @@
       }
     }
     setStatus('view-subtitle', VIEW_LABELS[view] || view);
+    syncCanGoBack();
 
     if (view === 'home' && canBrowse()) loadHomeFeed();
     if (view === 'library') loadLibraryTab();
@@ -1868,6 +1892,7 @@
     drawer.hidden = !queueDrawerOpen;
     const playerBtn = $('player-queue-btn');
     if (playerBtn) playerBtn.setAttribute?.('aria-expanded', String(queueDrawerOpen));
+    syncCanGoBack();
     if (queueDrawerOpen) {
       renderQueue();
       loadQueue();
@@ -1891,6 +1916,7 @@
       panel.inert = !sheetQueueOpen;
       panel.setAttribute?.('aria-hidden', String(!sheetQueueOpen));
     }
+    syncCanGoBack();
     if (sheetQueueOpen) {
       if (typeof window.requestAnimationFrame === 'function') {
         window.requestAnimationFrame(() => { loadQueue(); });
@@ -2337,6 +2363,7 @@
     const detailView = $('detail-view');
     if (detailView) detailView.hidden = !visible;
     if (homeSignedIn) homeSignedIn.hidden = visible || !canBrowse();
+    syncCanGoBack();
   }
 
   async function openAlbumDetail(browseId, fallbackTitle, hintKind) {
@@ -2587,6 +2614,7 @@
       localPlaylists = Array.isArray(list) ? list : [];
       renderLocalPlaylists();
       setStatus('library-status', '');
+      scheduleAutomotiveSync();
     } catch (error) {
       notifyError('library-status', `Local playlists unavailable: ${String(error)}`);
     }
@@ -2785,6 +2813,8 @@
               await invoke('local_playlist_add_track', { id: pl.id, track: pickerTrack });
               setStatus('music-status', `Added "${pickerTrack.title}" to ${pl.name}.`);
               dialog?.close?.();
+              syncCanGoBack();
+              scheduleAutomotiveSync();
             } catch (error) {
               notifyError('music-status', `Could not add to playlist: ${String(error)}`);
             }
@@ -2796,6 +2826,7 @@
       list.replaceChildren(frag);
     }
     dialog?.showModal?.();
+    syncCanGoBack();
   }
 
   // ==========================================================================
@@ -2824,6 +2855,7 @@
       renderQueue();
       setStatus('queue-status', '');
       setStatus('sheet-queue-status', '');
+      scheduleAutomotiveSync();
     } catch (error) {
       notifyError('queue-status', `Queue unavailable: ${String(error)}`);
       setStatus('sheet-queue-status', `Queue unavailable: ${String(error)}`);
@@ -2837,6 +2869,7 @@
     try {
       queueData = normalizeQueueState(await invoke('queue_move', { from: fromIdx, to: toIdx }));
       renderQueue();
+      scheduleAutomotiveSync();
     } catch (error) {
       notifyError('queue-status', `Could not reorder queue: ${String(error)}`);
       setStatus('sheet-queue-status', `Could not reorder queue: ${String(error)}`);
@@ -3156,6 +3189,7 @@
     const menu = $('track-context-menu');
     if (menu) menu.hidden = true;
     ctxState = null;
+    syncCanGoBack();
   }
 
   async function runContextMenuAction(action) {
@@ -3173,6 +3207,7 @@
       try {
         queueData = normalizeQueueState(await invoke('queue_remove', { index: state.queueIndex }));
         renderQueue();
+        scheduleAutomotiveSync();
         showSnackbar(`Removed "${track.title}" from queue.`);
       } catch (error) {
         notifyError('queue-status', `Could not remove from queue: ${String(error)}`);
@@ -3331,6 +3366,7 @@
     menu.style?.setProperty?.('--ctx-y', `${Math.round(y)}px`);
     const firstEnabled = items.find((el) => !el.disabled);
     firstEnabled?.focus?.();
+    syncCanGoBack();
   }
 
   function renderQueue() {
@@ -3421,6 +3457,7 @@
     try {
       queueData = normalizeQueueState(await invoke('queue_clear'));
       renderQueue();
+      scheduleAutomotiveSync();
     } catch (error) {
       notifyError('queue-status', `Could not clear queue: ${String(error)}`);
       setStatus('sheet-queue-status', `Could not clear queue: ${String(error)}`);
@@ -3434,6 +3471,7 @@
       const state = await invoke('queue_set', { tracks: qTracks, startIndex });
       queueData = normalizeQueueState(state);
       renderQueue();
+      scheduleAutomotiveSync();
     } catch (_) { /* Allow playback even if queue sync fails. */ }
     const target = qTracks[startIndex] || qTracks[0];
     if (target) await playTrack(target);
@@ -3444,6 +3482,7 @@
       const state = await invoke('queue_add', { track: toQueueTrack(track), playNext: Boolean(playNext) });
       queueData = normalizeQueueState(state);
       renderQueue();
+      scheduleAutomotiveSync();
       setStatus('music-status', playNext ? `Playing "${track.title}" next.` : `Added "${track.title}" to queue.`);
     } catch (error) {
       notifyError('music-status', `Could not update queue: ${String(error)}`);
@@ -3525,6 +3564,7 @@
   function renderDownloads(overview) {
     if (!overview) return;
     lastDownloadsOverview = overview;
+    scheduleAutomotiveSync();
     const usedBytes = Number(overview.used_bytes) || 0;
     const quotaBytes = Number(overview.quota_bytes) || (512 * 1024 * 1024);
     const usedMb = Math.round((usedBytes / (1024 * 1024)) * 10) / 10;
@@ -4186,6 +4226,7 @@
       if (title) title.focus?.();
     }
     syncCoverMotion();
+    syncCanGoBack();
     return sheetLyricsFocus;
   }
 
@@ -4205,6 +4246,7 @@
       lyricsBtn.setAttribute?.('title', label);
     }
     syncCoverMotion();
+    syncCanGoBack();
     return sheetCoverFullscreen;
   }
 
@@ -4334,7 +4376,10 @@
     if (sheetCoverFullscreen) setSheetCoverFullscreen(false);
     const dialog = $('now-playing-sheet');
     if (!dialog) return;
+    const wasOpen = Boolean(dialog.open);
     setElementClass(dialog, 'focus-bar-visible', false);
+    setElementClass(dialog, 'sheet-dragging', false);
+    dialog.style?.removeProperty?.('--sheet-drag-y');
     const menu = $('track-context-menu');
     if (menu && menu.parentNode === dialog) {
       closeTrackContextMenu();
@@ -4353,6 +4398,7 @@
       clearTimeout(sheetCloseTimer);
       sheetCloseTimer = null;
     }
+    if (wasOpen) triggerHaptic('light');
     const canAnimateClose =
       typeof window.getComputedStyle === 'function' &&
       typeof window.requestAnimationFrame === 'function' &&
@@ -4360,12 +4406,14 @@
       !isMotionReduced();
     const restoreFocus = () => {
       syncCoverMotion();
+      syncCanGoBack();
       const opener = sheetOpener;
       sheetOpener = null;
       if (opener && opener !== dialog && typeof opener.focus === 'function') opener.focus();
     };
     if (canAnimateClose && dialog.open) {
       setElementClass(dialog, 'is-closing', true);
+      syncCanGoBack();
       sheetCloseTimer = setTimeout(() => {
         sheetCloseTimer = null;
         setElementClass(dialog, 'is-closing', false);
@@ -4453,6 +4501,8 @@
       else dialog.showModal?.();
       document.body?.classList?.add?.('sheet-open');
       $('sheet-close')?.focus?.();
+      triggerHaptic('light');
+      syncCanGoBack();
     }
     if (!lastPlaybackTrackId) lastPlaybackTrackId = track.id;
     syncSheetPlayback(state);
@@ -5100,7 +5150,24 @@
       };
     }
     const settingsAboutOpen = $('settings-about-open');
-    if (settingsAboutOpen) settingsAboutOpen.onclick = () => $('about-dialog')?.showModal?.();
+    if (settingsAboutOpen) {
+      settingsAboutOpen.onclick = () => {
+        $('about-dialog')?.showModal?.();
+        syncCanGoBack();
+      };
+    }
+    const aboutOpenBtn = $('about-open');
+    if (aboutOpenBtn && typeof aboutOpenBtn.addEventListener === 'function') {
+      aboutOpenBtn.addEventListener('click', () => syncCanGoBack());
+    }
+    const aboutCloseBtn = $('about-close');
+    if (aboutCloseBtn && typeof aboutCloseBtn.addEventListener === 'function') {
+      aboutCloseBtn.addEventListener('click', () => syncCanGoBack());
+    }
+    const aboutDialog = $('about-dialog');
+    if (aboutDialog && typeof aboutDialog.addEventListener === 'function') {
+      aboutDialog.addEventListener('close', syncCanGoBack);
+    }
 
     // Settings window navigation, close button, backdrop click and Escape
     for (const name of SETTINGS_TABS) {
@@ -5338,7 +5405,16 @@
     }
 
     const pickerClose = $('picker-close');
-    if (pickerClose) pickerClose.onclick = () => $('playlist-picker-dialog')?.close?.();
+    if (pickerClose) {
+      pickerClose.onclick = () => {
+        $('playlist-picker-dialog')?.close?.();
+        syncCanGoBack();
+      };
+    }
+    const pickerDialog = $('playlist-picker-dialog');
+    if (pickerDialog && typeof pickerDialog.addEventListener === 'function') {
+      pickerDialog.addEventListener('close', syncCanGoBack);
+    }
 
     // Queue & Player bar controls
     const qShuf = $('queue-shuffle');
@@ -5354,6 +5430,10 @@
     const playingTitleBtn = $('playing-title');
     const playerQueueBtn = $('player-queue-btn');
     const queueCloseBtn = $('queue-close');
+    const mainPlayPause = $('play-pause');
+    if (mainPlayPause && typeof mainPlayPause.addEventListener === 'function') {
+      mainPlayPause.addEventListener('click', () => triggerHaptic('light'));
+    }
     bindQueueListEvents($('queue-list'));
     bindQueueListEvents($('sheet-queue-list'));
 
@@ -5398,7 +5478,12 @@
     const sheetPrev = $('sheet-prev');
     if (sheetPrev) sheetPrev.onclick = () => stepQueue('prev');
     const sheetPlayPause = $('sheet-play-pause');
-    if (sheetPlayPause) sheetPlayPause.onclick = () => window.__KYUUTUBE_PLAYER__?.togglePlayPause?.();
+    if (sheetPlayPause) {
+      sheetPlayPause.onclick = () => {
+        triggerHaptic('light');
+        window.__KYUUTUBE_PLAYER__?.togglePlayPause?.();
+      };
+    }
     const sheetArtFocus = $('sheet-art-focus');
     if (sheetArtFocus) sheetArtFocus.onclick = () => setSheetLyricsFocus(true);
     const sheetFramedArt = $('sheet-framed-art');
@@ -5406,7 +5491,12 @@
     const focusArt = $('sheet-focus-art');
     if (focusArt) focusArt.onclick = () => setSheetLyricsFocus(false);
     const focusPlay = $('sheet-focus-play');
-    if (focusPlay) focusPlay.onclick = () => window.__KYUUTUBE_PLAYER__?.togglePlayPause?.();
+    if (focusPlay) {
+      focusPlay.onclick = () => {
+        triggerHaptic('light');
+        window.__KYUUTUBE_PLAYER__?.togglePlayPause?.();
+      };
+    }
     const focusPrev = $('sheet-focus-prev');
     if (focusPrev) focusPrev.onclick = () => stepQueue('prev');
     const focusNext = $('sheet-focus-next');
@@ -5593,6 +5683,14 @@
     };
     bindChoiceGroup('theme-mode-group', 'themeChoice', 'theme');
     bindChoiceGroup('contrast-group', 'contrastChoice', 'contrast');
+    const designSystemGroup = $('design-system-group');
+    if (designSystemGroup && designSystemGroup.children) {
+      for (const btn of Array.from(designSystemGroup.children)) {
+        const choice = btn.dataset ? btn.dataset.designChoice : null;
+        if (!choice) continue;
+        btn.onclick = () => { setDesignPreference(choice); };
+      }
+    }
     bindChoiceGroup('scrubber-style-group', 'scrubberChoice', 'scrubber_style');
     const disableDynamicColorsForManualPick = () => {
       if (settingsState.dynamic_colors || dynamicAccentState !== null) {
@@ -6016,6 +6114,104 @@
           first.focus?.();
         }
       });
+
+      let sheetSwipe = null;
+      const isSheetDragBlockedTarget = (target) => {
+        let node = target;
+        while (node && node !== sheetDialog) {
+          const tag = String(node.tagName || '').toUpperCase();
+          if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return true;
+          node = node.parentNode || null;
+        }
+        return false;
+      };
+      const isScrollableListScrolled = (target) => {
+        const lists = [$('lyrics-synced'), $('lyrics-plain'), $('sheet-queue-list')];
+        for (const list of lists) {
+          if (list && !list.hidden && isNodeInside(list, target) && (Number(list.scrollTop) || 0) > 0) {
+            return true;
+          }
+        }
+        return false;
+      };
+      sheetDialog.addEventListener('touchstart', (event) => {
+        if (!sheetDialog.open) return;
+        const touch = event?.touches?.[0];
+        if (!touch) return;
+        if (isSheetDragBlockedTarget(event.target) || isScrollableListScrolled(event.target)) {
+          sheetSwipe = null;
+          return;
+        }
+        sheetSwipe = {
+          startX: touch.clientX,
+          startY: touch.clientY,
+          lastX: touch.clientX,
+          lastY: touch.clientY,
+          dragging: false,
+        };
+      }, { passive: true });
+      sheetDialog.addEventListener('touchmove', (event) => {
+        if (!sheetSwipe || !sheetDialog.open) return;
+        const touch = event?.touches?.[0];
+        if (!touch) return;
+        sheetSwipe.lastX = touch.clientX;
+        sheetSwipe.lastY = touch.clientY;
+        const dx = touch.clientX - sheetSwipe.startX;
+        const dy = touch.clientY - sheetSwipe.startY;
+        if (!sheetSwipe.dragging && dy > 12 && dy > Math.abs(dx) * 1.2) {
+          sheetSwipe.dragging = true;
+          setElementClass(sheetDialog, 'sheet-dragging', true);
+        }
+        if (sheetSwipe.dragging) {
+          const clampedY = Math.max(0, Math.min(260, Math.round(dy)));
+          sheetDialog.style?.setProperty?.('--sheet-drag-y', `${clampedY}px`);
+        }
+      }, { passive: true });
+      const endSheetSwipe = (commit) => {
+        if (!sheetSwipe) return;
+        const dx = sheetSwipe.lastX - sheetSwipe.startX;
+        const dy = sheetSwipe.lastY - sheetSwipe.startY;
+        sheetSwipe = null;
+        setElementClass(sheetDialog, 'sheet-dragging', false);
+        sheetDialog.style?.removeProperty?.('--sheet-drag-y');
+        if (commit) handleSheetSwipeGesture(dx, dy);
+      };
+      sheetDialog.addEventListener('touchend', () => endSheetSwipe(true), { passive: true });
+      sheetDialog.addEventListener('touchcancel', () => endSheetSwipe(false), { passive: true });
+    }
+
+    const musicPlayerEl = $('music-player');
+    if (musicPlayerEl && typeof musicPlayerEl.addEventListener === 'function') {
+      let miniSwipe = null;
+      musicPlayerEl.addEventListener('touchstart', (event) => {
+        const touch = event?.touches?.[0];
+        if (!touch) return;
+        if (isEditableTarget(event.target)) {
+          miniSwipe = null;
+          return;
+        }
+        miniSwipe = {
+          startX: touch.clientX,
+          startY: touch.clientY,
+          lastX: touch.clientX,
+          lastY: touch.clientY,
+        };
+      }, { passive: true });
+      musicPlayerEl.addEventListener('touchmove', (event) => {
+        if (!miniSwipe) return;
+        const touch = event?.touches?.[0];
+        if (!touch) return;
+        miniSwipe.lastX = touch.clientX;
+        miniSwipe.lastY = touch.clientY;
+      }, { passive: true });
+      musicPlayerEl.addEventListener('touchend', () => {
+        if (!miniSwipe) return;
+        const dx = miniSwipe.lastX - miniSwipe.startX;
+        const dy = miniSwipe.lastY - miniSwipe.startY;
+        miniSwipe = null;
+        handleMiniPlayerSwipeGesture(dx, dy);
+      }, { passive: true });
+      musicPlayerEl.addEventListener('touchcancel', () => { miniSwipe = null; }, { passive: true });
     }
 
     // Global events
@@ -6203,6 +6399,18 @@
       Promise.resolve(listenFn('kokis-audio://remote-action', (event) => {
         handleRemoteAudioAction(event && event.payload);
       })).catch(() => { /* Remote audio events optional outside mobile plugin runtime. */ });
+
+      Promise.resolve(listenFn('kokis-platform://appearance-changed', (event) => {
+        applySystemAppearance(event && event.payload);
+      })).catch(() => { /* Platform appearance events optional outside mobile plugin runtime. */ });
+
+      Promise.resolve(listenFn('kokis-platform://back-requested', () => {
+        handleMobileBackNavigation();
+      })).catch(() => { /* Predictive back events optional outside mobile plugin runtime. */ });
+
+      Promise.resolve(listenFn('kokis-platform://automotive-play', (event) => {
+        handleAutomotivePlay(event && event.payload);
+      })).catch(() => { /* Automotive events optional outside mobile plugin runtime. */ });
     }
   }
 
@@ -6290,6 +6498,7 @@
   }
 
   const VALID_DESIGNS = new Set(['material3', 'liquid-glass']);
+  const VALID_HAPTIC_STYLES = new Set(['light', 'medium', 'heavy', 'selection', 'success', 'warning', 'error']);
   const DESIGN_OVERRIDE_KEY = 'kokis.designOverride';
 
   function normalizePlatformOs(rawOs) {
@@ -6300,19 +6509,178 @@
     return 'desktop';
   }
 
+  function getCurrentPlatform() {
+    const dsPlatform = document.documentElement?.dataset?.platform;
+    if (dsPlatform) return normalizePlatformOs(dsPlatform);
+    return normalizePlatformOs(lastPlatformInfo && lastPlatformInfo.os);
+  }
+
+  function isMobilePlatform() {
+    const p = getCurrentPlatform();
+    return p === 'android' || p === 'ios';
+  }
+
+  function getStoredDesignPreference() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const stored = String(localStorage.getItem(DESIGN_OVERRIDE_KEY) || '').trim().toLowerCase();
+        if (VALID_DESIGNS.has(stored)) return stored;
+      }
+    } catch (_) { /* Storage unavailable. */ }
+    return 'auto';
+  }
+
+  function triggerHaptic(style = 'selection') {
+    if (!isMobilePlatform()) return;
+    const normalized = typeof style === 'string' && VALID_HAPTIC_STYLES.has(style.trim().toLowerCase())
+      ? style.trim().toLowerCase()
+      : 'selection';
+    try {
+      Promise.resolve(invoke('platform_haptic', { style: normalized })).catch(() => {});
+    } catch (_) { /* Haptics optional outside mobile plugin runtime. */ }
+  }
+
+  function syncSystemBars(darkIcons) {
+    if (!isMobilePlatform()) return;
+    const flag = Boolean(darkIcons);
+    const key = `${getCurrentPlatform()}|${flag ? 1 : 0}`;
+    if (key === lastSystemBarsKey) return;
+    lastSystemBarsKey = key;
+    try {
+      Promise.resolve(invoke('platform_set_system_bars', { darkIcons: flag })).catch(() => {});
+    } catch (_) { /* System bars control optional outside mobile runtime. */ }
+  }
+
+  function parseHexColor(hex) {
+    if (typeof hex !== 'string') return null;
+    const match = hex.trim().match(/^#?([0-9a-fA-F]{6})$/);
+    if (!match) return null;
+    const num = parseInt(match[1], 16);
+    return {
+      r: (num >> 16) & 255,
+      g: (num >> 8) & 255,
+      b: num & 255,
+    };
+  }
+
+  function setNativeGlassAttr(enabled) {
+    const docEl = document.documentElement;
+    if (!docEl) return;
+    if (enabled) {
+      if (docEl.dataset) docEl.dataset.nativeGlass = 'true';
+      docEl.setAttribute?.('data-native-glass', 'true');
+    } else {
+      if (docEl.dataset) delete docEl.dataset.nativeGlass;
+      docEl.removeAttribute?.('data-native-glass');
+    }
+  }
+
+  async function syncNativeLiquidGlass(force = false) {
+    const platform = getCurrentPlatform();
+    const design = document.documentElement?.dataset?.design || 'material3';
+    if (platform !== 'ios') {
+      lastNativeGlassKey = '';
+      setNativeGlassAttr(false);
+      return null;
+    }
+    const wantEnabled = Boolean(
+      design === 'liquid-glass' &&
+      !systemReducedTransparency &&
+      settingsState.blur_intensity !== 'off' &&
+      settingsState.contrast !== 'high',
+    );
+    const key = `${design}|${wantEnabled ? 1 : 0}`;
+    if (!force && key === lastNativeGlassKey) return null;
+    lastNativeGlassKey = key;
+    try {
+      const res = await invoke('platform_configure_liquid_glass', {
+        enabled: wantEnabled,
+        style: 'regular',
+        bottomInsetPx: 144,
+      });
+      const applied = Boolean(wantEnabled && res && res.applied === true);
+      setNativeGlassAttr(applied);
+      return res || { applied };
+    } catch (_) {
+      setNativeGlassAttr(false);
+      return null;
+    }
+  }
+
+  async function applySystemAppearance(appearance) {
+    if (!appearance || typeof appearance !== 'object') return null;
+    lastSystemAppearance = { ...appearance };
+
+    const rawScale = appearance.dynamicTypeScale !== undefined
+      ? appearance.dynamicTypeScale
+      : appearance.dynamic_type_scale;
+    if (typeof rawScale === 'number' && Number.isFinite(rawScale) && rawScale > 0) {
+      const clamped = Math.round(Math.max(0.85, Math.min(1.5, rawScale)) * 1000) / 1000;
+      document.documentElement?.style?.setProperty?.('--kyuu-dynamic-type-scale', String(clamped));
+    }
+
+    const rawReduced = appearance.reducedTransparency !== undefined
+      ? appearance.reducedTransparency
+      : appearance.reduced_transparency;
+    if (typeof rawReduced === 'boolean') {
+      systemReducedTransparency = rawReduced;
+    } else {
+      try {
+        systemReducedTransparency = Boolean(
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-transparency: reduce)').matches,
+        );
+      } catch (_) {
+        systemReducedTransparency = false;
+      }
+    }
+
+    const platform = getCurrentPlatform();
+    const rawSeed = appearance.materialYouSeedHex !== undefined
+      ? appearance.materialYouSeedHex
+      : appearance.material_you_seed_hex;
+    if (platform === 'android' && typeof rawSeed === 'string') {
+      const rgb = parseHexColor(rawSeed);
+      if (rgb) {
+        const oklch = rgbToOklch(rgb.r, rgb.g, rgb.b);
+        const hue = ((Math.round(oklch.h) % 360) + 360) % 360;
+        materialYouAccent = {
+          hue,
+          palette: nearestPaletteForHue(hue),
+          seedHex: `#${rawSeed.trim().replace(/^#/, '').toLowerCase()}`,
+        };
+      } else {
+        materialYouAccent = null;
+      }
+      if (settingsState.dynamic_colors && !dynamicAccentState) {
+        applyThemeTokens();
+      }
+    } else if (rawSeed === null) {
+      materialYouAccent = null;
+      if (platform === 'android' && settingsState.dynamic_colors && !dynamicAccentState) {
+        applyThemeTokens();
+      }
+    }
+
+    if (platform === 'ios') {
+      return await syncNativeLiquidGlass(true);
+    }
+    setNativeGlassAttr(false);
+    return null;
+  }
+
   function applyPlatformDesign(info) {
+    const prevPlatform = document.documentElement?.dataset?.platform || '';
+    if (info && typeof info === 'object') {
+      lastPlatformInfo = { ...lastPlatformInfo, ...info };
+    }
     const os = normalizePlatformOs(info && info.os);
     const docEl = document.documentElement;
     if (docEl && docEl.dataset) docEl.dataset.platform = os;
     docEl?.setAttribute?.('data-platform', os);
 
-    let override = '';
-    try {
-      if (typeof localStorage !== 'undefined') {
-        const stored = String(localStorage.getItem(DESIGN_OVERRIDE_KEY) || '').trim().toLowerCase();
-        if (VALID_DESIGNS.has(stored)) override = stored;
-      }
-    } catch (_) { /* Storage unavailable. */ }
+    const storedPref = getStoredDesignPreference();
+    const override = storedPref === 'auto' ? '' : storedPref;
 
     const rawDefault = info && typeof info.default_design === 'string'
       ? info.default_design.trim().toLowerCase()
@@ -6322,16 +6690,287 @@
 
     if (docEl && docEl.dataset) docEl.dataset.design = design;
     docEl?.setAttribute?.('data-design', design);
+    updatePressedGroup('design-system-group', 'designChoice', override || 'auto');
+
+    if (prevPlatform !== os) {
+      lastSystemBarsKey = '';
+      lastCanGoBack = null;
+      lastNativeGlassKey = '';
+    }
+    if (os !== 'ios') {
+      setNativeGlassAttr(false);
+    } else if (design !== 'liquid-glass') {
+      syncNativeLiquidGlass(false);
+    }
     return { platform: os, design };
   }
 
+  function setDesignPreference(choice) {
+    const raw = String(choice || '').trim().toLowerCase();
+    const normalized = VALID_DESIGNS.has(raw) ? raw : 'auto';
+    try {
+      if (typeof localStorage !== 'undefined') {
+        if (normalized === 'auto') {
+          if (typeof localStorage.removeItem === 'function') {
+            localStorage.removeItem(DESIGN_OVERRIDE_KEY);
+          } else {
+            localStorage.setItem(DESIGN_OVERRIDE_KEY, '');
+          }
+        } else {
+          localStorage.setItem(DESIGN_OVERRIDE_KEY, normalized);
+        }
+      }
+    } catch (_) { /* Storage unavailable. */ }
+
+    const result = applyPlatformDesign(lastPlatformInfo);
+    if (getCurrentPlatform() === 'ios') {
+      syncNativeLiquidGlass(true);
+    }
+    triggerHaptic('selection');
+    return { preference: normalized, ...result };
+  }
+
+  function computeCanGoBack() {
+    const ctxMenu = $('track-context-menu');
+    if (ctxMenu && !ctxMenu.hidden) return true;
+    if (isSettingsWindowOpen()) return true;
+    if (isHistoryWindowOpen()) return true;
+    const aboutDialog = $('about-dialog');
+    if (aboutDialog && aboutDialog.open === true) return true;
+    const pickerDialog = $('playlist-picker-dialog');
+    if (pickerDialog && pickerDialog.open === true) return true;
+    if (sheetQueueOpen) return true;
+    if (sheetLyricsFocus) return true;
+    if (sheetCoverFullscreen) return true;
+    const sheetDialog = $('now-playing-sheet');
+    if (sheetDialog && sheetDialog.open && !sheetDialog.classList?.contains?.('is-closing')) return true;
+    if (queueDrawerOpen) return true;
+    const detailView = $('detail-view');
+    if (activeView === 'home' && detailView && !detailView.hidden) return true;
+    if (activeView !== 'home') return true;
+    return false;
+  }
+
+  function syncCanGoBack() {
+    const canGoBack = computeCanGoBack();
+    if (!isMobilePlatform()) return canGoBack;
+    if (lastCanGoBack === canGoBack) return canGoBack;
+    lastCanGoBack = canGoBack;
+    try {
+      Promise.resolve(invoke('platform_set_can_go_back', { canGoBack })).catch(() => {});
+    } catch (_) { /* Native back hook optional outside mobile runtime. */ }
+    return canGoBack;
+  }
+
+  function handleMobileBackNavigation() {
+    const ctxMenu = $('track-context-menu');
+    if (ctxMenu && !ctxMenu.hidden) {
+      closeTrackContextMenu();
+      return true;
+    }
+    if (isSettingsWindowOpen()) {
+      closeSettingsWindow();
+      return true;
+    }
+    if (isHistoryWindowOpen()) {
+      closeHistoryWindow();
+      return true;
+    }
+    const aboutDialog = $('about-dialog');
+    if (aboutDialog && aboutDialog.open === true) {
+      aboutDialog.close?.();
+      syncCanGoBack();
+      return true;
+    }
+    const pickerDialog = $('playlist-picker-dialog');
+    if (pickerDialog && pickerDialog.open === true) {
+      pickerDialog.close?.();
+      syncCanGoBack();
+      return true;
+    }
+    if (sheetQueueOpen) {
+      toggleSheetQueue(false);
+      return true;
+    }
+    if (sheetLyricsFocus) {
+      setSheetLyricsFocus(false);
+      return true;
+    }
+    if (sheetCoverFullscreen) {
+      setSheetCoverFullscreen(false);
+      return true;
+    }
+    const sheetDialog = $('now-playing-sheet');
+    if (sheetDialog && sheetDialog.open && !sheetDialog.classList?.contains?.('is-closing')) {
+      closeNowPlayingSheet();
+      return true;
+    }
+    if (queueDrawerOpen) {
+      toggleQueueDrawer(false);
+      return true;
+    }
+    const detailView = $('detail-view');
+    if (activeView === 'home' && detailView && !detailView.hidden) {
+      const detailBack = $('detail-back');
+      if (detailBack && typeof detailBack.onclick === 'function') detailBack.onclick();
+      else showDetailPane(false);
+      syncCanGoBack();
+      return true;
+    }
+    if (activeView !== 'home') {
+      navigateTo('home');
+      return true;
+    }
+    syncCanGoBack();
+    return false;
+  }
+
+  function evaluateSheetSwipeDismiss(dx, dy) {
+    const x = Number(dx);
+    const y = Number(dy);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+    return y >= 88 && y > Math.abs(x) * 1.4;
+  }
+
+  function evaluateMiniPlayerSwipe(dx, dy) {
+    const x = Number(dx);
+    const y = Number(dy);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    if (Math.abs(x) >= 64 && Math.abs(x) > Math.abs(y) * 1.5) {
+      return x < 0 ? 'next' : 'previous';
+    }
+    return null;
+  }
+
+  function handleSheetSwipeGesture(dx, dy) {
+    if (!evaluateSheetSwipeDismiss(dx, dy)) return false;
+    const sheetDialog = $('now-playing-sheet');
+    if (!sheetDialog || !sheetDialog.open) return false;
+    closeNowPlayingSheet();
+    return true;
+  }
+
+  async function handleMiniPlayerSwipeGesture(dx, dy) {
+    const dir = evaluateMiniPlayerSwipe(dx, dy);
+    if (!dir) return null;
+    triggerHaptic('selection');
+    await stepQueue(dir === 'next' ? 'next' : 'prev');
+    return dir;
+  }
+
+  async function shareTrackNative(track) {
+    if (!track || typeof track !== 'object') return null;
+    const id = typeof track.id === 'string' ? track.id.trim() : '';
+    if (!YT_ID_RE.test(id)) return null;
+    const title = typeof track.title === 'string' && track.title.trim() ? track.title.trim() : 'Unknown title';
+    const artist = typeof track.artist === 'string' && track.artist.trim() ? track.artist.trim() : 'Unknown artist';
+    const url = `https://music.youtube.com/watch?v=${id}`;
+    try {
+      return await invoke('platform_share_track', { title, artist, url });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function scheduleAutomotiveSync() {
+    if (!isMobilePlatform()) return;
+    const fire = () => {
+      automotiveSyncTimer = null;
+      if (!isMobilePlatform()) return;
+      try {
+        Promise.resolve(invoke('platform_sync_automotive')).catch(() => {});
+      } catch (_) { /* Automotive sync optional outside mobile runtime. */ }
+    };
+    if (typeof setTimeout === 'function') {
+      if (automotiveSyncTimer !== null && typeof clearTimeout === 'function') {
+        clearTimeout(automotiveSyncTimer);
+      }
+      automotiveSyncTimer = setTimeout(fire, 250);
+    } else {
+      fire();
+    }
+  }
+
+  async function handleAutomotivePlay(payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    const rawId = typeof payload.mediaId === 'string'
+      ? payload.mediaId
+      : (typeof payload.media_id === 'string' ? payload.media_id : (typeof payload.id === 'string' ? payload.id : ''));
+    const mediaId = rawId.trim();
+    const kind = typeof payload.kind === 'string' ? payload.kind.trim().toLowerCase() : '';
+    if (!mediaId) return false;
+
+    if (kind === 'playlist') {
+      let pl = localPlaylists.find((p) => p && p.id === mediaId);
+      if (!pl) {
+        try {
+          const list = await invoke('local_playlists_list');
+          if (Array.isArray(list)) {
+            localPlaylists = list;
+            pl = localPlaylists.find((p) => p && p.id === mediaId);
+          }
+        } catch (_) { /* Fall back to remote playlist lookup below. */ }
+      }
+      if (pl && Array.isArray(pl.tracks) && pl.tracks.length > 0) {
+        await playTrackList(pl.tracks, 0);
+        return true;
+      }
+      if (PLAYLIST_BROWSE_RE.test(mediaId)) {
+        await openAlbumDetail(mediaId, payload.title || 'Playlist', 'playlist');
+        if (detailTracks.length > 0) await playTrackList(detailTracks, 0);
+        return true;
+      }
+      return false;
+    }
+
+    if (kind === 'album') {
+      await openAlbumDetail(mediaId, payload.title || 'Album', 'album');
+      if (detailTracks.length > 0) await playTrackList(detailTracks, 0);
+      return true;
+    }
+
+    let track = queueData.items.find((t) => t && t.id === mediaId) || null;
+    if (!track && lastDownloadsOverview && Array.isArray(lastDownloadsOverview.items)) {
+      const dlMatch = lastDownloadsOverview.items.find((entry) => ((entry && entry.track) || entry || {}).id === mediaId);
+      if (dlMatch) track = dlMatch.track || dlMatch;
+    }
+    if (!track) {
+      for (const pl of localPlaylists) {
+        const found = Array.isArray(pl?.tracks) ? pl.tracks.find((t) => t && t.id === mediaId) : null;
+        if (found) { track = found; break; }
+      }
+    }
+    if (!track) {
+      if (!YT_ID_RE.test(mediaId)) return false;
+      track = {
+        id: mediaId,
+        title: typeof payload.title === 'string' && payload.title.trim() ? payload.title.trim() : 'Track',
+        artist: typeof payload.artist === 'string' ? payload.artist.trim() : '',
+      };
+    }
+    await playTrack(track);
+    return true;
+  }
+
   async function detectPlatformDesign() {
+    let result;
     try {
       const info = await invoke('get_platform_info');
-      return applyPlatformDesign(info);
+      result = applyPlatformDesign(info);
     } catch (_) {
-      return applyPlatformDesign({ os: 'desktop', default_design: 'material3' });
+      result = applyPlatformDesign({ os: 'desktop', default_design: 'material3' });
     }
+    if (isMobilePlatform()) {
+      syncSystemBars(settingsState.theme === 'light');
+      syncCanGoBack();
+      try {
+        const appearance = await invoke('platform_system_appearance');
+        if (appearance && typeof appearance === 'object') {
+          await applySystemAppearance(appearance);
+        }
+      } catch (_) { /* System appearance optional outside mobile runtime. */ }
+    }
+    return result;
   }
 
   window.__KYUUTUBE_NOTIFY__ = showSnackbar;
@@ -6379,6 +7018,18 @@
     setSheetCoverFullscreen,
     isSheetCoverFullscreen: () => sheetCoverFullscreen,
     applyPlatformDesign,
+    setDesignPreference,
+    triggerHaptic,
+    applySystemAppearance,
+    computeCanGoBack,
+    syncCanGoBack,
+    handleMobileBackNavigation,
+    evaluateSheetSwipeDismiss,
+    evaluateMiniPlayerSwipe,
+    handleSheetSwipeGesture,
+    handleMiniPlayerSwipeGesture,
+    shareTrackNative,
+    handleAutomotivePlay,
     handleRemoteAudioAction,
     getSettings: () => settingsState,
   };

@@ -34,6 +34,11 @@ use tauri_plugin_kokis_audio::{KokisAudioExt, MobileAudioEngine};
 use tauri_plugin_kokis_audio::NowPlayingMetadata;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 use tauri_plugin_kokis_auth::{ExportFileRequest, KokisAuthExt, MobileSecretStore};
+use tauri_plugin_kokis_platform::{
+    sanitize_automotive_sections, AutomotiveItem, AutomotiveSection, KokisPlatformExt,
+    LiquidGlassRequest, LiquidGlassResponse, ShareTrackRequest, ShareTrackResponse,
+    SystemAppearanceResponse, MAX_AUTOMOTIVE_ITEMS_PER_SECTION,
+};
 
 const COLLECTION_FRESH_SECS: u64 = 1_800;
 const LYRICS_FRESH_SECS: u64 = 604_800;
@@ -109,6 +114,134 @@ fn get_platform_info() -> PlatformInfo {
             audio_backend: "libmpv",
         }
     }
+}
+
+fn build_automotive_sections(core: &CoreState) -> Vec<AutomotiveSection> {
+    let queue_items: Vec<AutomotiveItem> = core
+        .queue
+        .state()
+        .tracks
+        .iter()
+        .take(MAX_AUTOMOTIVE_ITEMS_PER_SECTION)
+        .map(|track| AutomotiveItem {
+            id: track.id.clone(),
+            title: track.title.clone(),
+            subtitle: track.artist.clone(),
+            kind: "track".into(),
+            artwork_url: track.thumbnail_url.clone(),
+        })
+        .collect();
+
+    let playlist_items: Vec<AutomotiveItem> = core
+        .playlists
+        .list()
+        .into_iter()
+        .take(MAX_AUTOMOTIVE_ITEMS_PER_SECTION)
+        .map(|pl| {
+            let count = pl.tracks.len();
+            let subtitle = if count == 1 {
+                "1 track".to_string()
+            } else {
+                format!("{count} tracks")
+            };
+            let artwork_url = pl.tracks.iter().find_map(|t| t.thumbnail_url.clone());
+            AutomotiveItem {
+                id: pl.id,
+                title: pl.name,
+                subtitle,
+                kind: "playlist".into(),
+                artwork_url,
+            }
+        })
+        .collect();
+
+    let download_items: Vec<AutomotiveItem> = core
+        .downloads
+        .overview()
+        .items
+        .into_iter()
+        .take(MAX_AUTOMOTIVE_ITEMS_PER_SECTION)
+        .map(|entry| AutomotiveItem {
+            id: entry.track.id,
+            title: entry.track.title,
+            subtitle: entry.track.artist,
+            kind: "track".into(),
+            artwork_url: entry.track.thumbnail_url,
+        })
+        .collect();
+
+    sanitize_automotive_sections(vec![
+        AutomotiveSection {
+            id: "up_next".into(),
+            title: "Up Next".into(),
+            items: queue_items,
+        },
+        AutomotiveSection {
+            id: "playlists".into(),
+            title: "Playlists".into(),
+            items: playlist_items,
+        },
+        AutomotiveSection {
+            id: "downloads".into(),
+            title: "Downloads".into(),
+            items: download_items,
+        },
+    ])
+}
+
+#[tauri::command]
+fn platform_haptic(app: tauri::AppHandle, style: String) -> Result<(), String> {
+    app.kokis_platform().trigger_haptic(&style)
+}
+
+#[tauri::command]
+fn platform_system_appearance(app: tauri::AppHandle) -> Result<SystemAppearanceResponse, String> {
+    app.kokis_platform().get_system_appearance()
+}
+
+#[tauri::command]
+fn platform_set_system_bars(app: tauri::AppHandle, dark_icons: bool) -> Result<(), String> {
+    app.kokis_platform().set_system_bar_style(dark_icons)
+}
+
+#[tauri::command]
+fn platform_configure_liquid_glass(
+    app: tauri::AppHandle,
+    enabled: bool,
+    style: String,
+    bottom_inset_px: f64,
+) -> Result<LiquidGlassResponse, String> {
+    app.kokis_platform()
+        .configure_liquid_glass(LiquidGlassRequest {
+            enabled,
+            style,
+            bottom_inset_px,
+        })
+}
+
+#[tauri::command]
+fn platform_set_can_go_back(app: tauri::AppHandle, can_go_back: bool) -> Result<(), String> {
+    app.kokis_platform().set_can_go_back(can_go_back)
+}
+
+#[tauri::command]
+fn platform_share_track(
+    app: tauri::AppHandle,
+    title: String,
+    artist: String,
+    url: String,
+) -> Result<ShareTrackResponse, String> {
+    app.kokis_platform()
+        .share_track(ShareTrackRequest { title, artist, url })
+}
+
+#[tauri::command]
+fn platform_sync_automotive(
+    app: tauri::AppHandle,
+    core: State<'_, Arc<CoreState>>,
+) -> Result<(), String> {
+    let sections = build_automotive_sections(core.inner());
+    app.kokis_platform().sync_automotive_library(sections)
 }
 
 struct Audio {
@@ -2694,6 +2827,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_kokis_audio::init())
         .plugin(tauri_plugin_kokis_auth::init())
+        .plugin(tauri_plugin_kokis_platform::init())
         .register_asynchronous_uri_scheme_protocol(
         "kyuuart",
         move |_ctx, request, responder| {
@@ -2780,6 +2914,13 @@ pub fn run() {
             }
             let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
                 get_platform_info,
+                platform_haptic,
+                platform_system_appearance,
+                platform_set_system_bars,
+                platform_configure_liquid_glass,
+                platform_set_can_go_back,
+                platform_share_track,
+                platform_sync_automotive,
                 window_minimize,
                 window_toggle_maximize,
                 window_is_maximized,
@@ -2990,6 +3131,101 @@ mod tests {
         assert_eq!(mime_type_for_audio_ext("MP3"), "audio/mpeg");
         assert_eq!(mime_type_for_audio_ext("flac"), "application/octet-stream");
         assert_eq!(mime_type_for_audio_ext(""), "application/octet-stream");
+    }
+
+    #[test]
+    fn build_automotive_sections_maps_queue_playlists_and_downloads() {
+        let dir = std::env::temp_dir().join(format!(
+            "kyuutube-automotive-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let core = CoreState::open(dir.clone());
+
+        let q1 = QueueTrack {
+            id: "dQw4w9WgXcQ".into(),
+            title: "Never Gonna Give You Up".into(),
+            artist: "Rick Astley".into(),
+            album: Some("Whenever You Need Somebody".into()),
+            duration_text: Some("3:33".into()),
+            thumbnail_url: Some("https://lh3.googleusercontent.com/cover.jpg".into()),
+        };
+        let q2 = QueueTrack {
+            id: "trk00000002".into(),
+            title: "Untrusted Cover".into(),
+            artist: "Artist B".into(),
+            album: None,
+            duration_text: None,
+            thumbnail_url: Some("https://evil.example/bad.jpg".into()),
+        };
+        core.queue
+            .set_queue(vec![q1.clone(), q2], Some(0))
+            .unwrap();
+
+        let pl = core.playlists.create("Roadtrip Mix").unwrap();
+        core.playlists.add_track(&pl.id, q1.clone()).unwrap();
+
+        let dl_track = QueueTrack {
+            id: "off12345678".into(),
+            title: "Offline Anthem".into(),
+            artist: "Local Band".into(),
+            album: None,
+            duration_text: Some("4:02".into()),
+            thumbnail_url: Some("https://i.ytimg.com/vi/off12345678/hqdefault.jpg".into()),
+        };
+        let target = core
+            .downloads
+            .target_path_for(&dl_track.id, "m4a")
+            .unwrap();
+        std::fs::write(&target, b"audio-bytes").unwrap();
+        core.downloads
+            .register_download(
+                dl_track.clone(),
+                format!("{}.m4a", dl_track.id),
+                11,
+                "0".repeat(64),
+            )
+            .unwrap();
+
+        let sections = build_automotive_sections(&core);
+        assert_eq!(sections.len(), 3);
+
+        assert_eq!(sections[0].id, "up_next");
+        assert_eq!(sections[0].title, "Up Next");
+        assert_eq!(sections[0].items.len(), 2);
+        assert_eq!(sections[0].items[0].id, "dQw4w9WgXcQ");
+        assert_eq!(sections[0].items[0].kind, "track");
+        assert_eq!(
+            sections[0].items[0].artwork_url.as_deref(),
+            Some("https://lh3.googleusercontent.com/cover.jpg")
+        );
+        assert_eq!(sections[0].items[1].artwork_url, None);
+
+        assert_eq!(sections[1].id, "playlists");
+        assert_eq!(sections[1].title, "Playlists");
+        assert_eq!(sections[1].items.len(), 1);
+        assert_eq!(sections[1].items[0].id, pl.id);
+        assert_eq!(sections[1].items[0].title, "Roadtrip Mix");
+        assert_eq!(sections[1].items[0].subtitle, "1 track");
+        assert_eq!(sections[1].items[0].kind, "playlist");
+        assert_eq!(
+            sections[1].items[0].artwork_url.as_deref(),
+            Some("https://lh3.googleusercontent.com/cover.jpg")
+        );
+
+        assert_eq!(sections[2].id, "downloads");
+        assert_eq!(sections[2].title, "Downloads");
+        assert_eq!(sections[2].items.len(), 1);
+        assert_eq!(sections[2].items[0].id, "off12345678");
+        assert_eq!(sections[2].items[0].kind, "track");
+        assert_eq!(
+            sections[2].items[0].artwork_url.as_deref(),
+            Some("https://i.ytimg.com/vi/off12345678/hqdefault.jpg")
+        );
+
+        drop(core);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

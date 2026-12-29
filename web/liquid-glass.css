@@ -557,6 +557,45 @@ html[data-design="liquid-glass"] #now-playing-sheet #sheet-focus-art {
   border-radius: var(--lg-radius-capsule);
 }
 
+html[data-design="liquid-glass"] .sheet-drag-handle {
+  width: 40px;
+  height: 5px;
+  border-radius: var(--lg-radius-capsule);
+  background: var(--lg-rim-top);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.24), var(--lg-shadow-inset-soft);
+  opacity: 0.88;
+}
+
+html[data-design="liquid-glass"] .app-nav .nav-btn:active:not(:disabled),
+html[data-design="liquid-glass"] #music-player.now-playing-bar button:active:not(:disabled),
+html[data-design="liquid-glass"] #now-playing-sheet .sheet-close-btn:active:not(:disabled),
+html[data-design="liquid-glass"] #now-playing-sheet #sheet-focus-bar button:active:not(:disabled) {
+  transform: scale(0.96);
+  transition: transform 90ms var(--lg-spring);
+}
+
+/* ---- Native iOS UIGlassEffect / UIVisualEffectView Underlay Sync ---- */
+html[data-design="liquid-glass"][data-native-glass="true"] {
+  --lg-fill-capsule: rgba(255, 255, 255, 0.08);
+}
+
+html[data-design="liquid-glass"][data-theme="black"][data-native-glass="true"] {
+  --lg-fill-capsule: rgba(255, 255, 255, 0.06);
+}
+
+html[data-design="liquid-glass"][data-theme="light"][data-native-glass="true"] {
+  --lg-fill-capsule: rgba(255, 255, 255, 0.24);
+}
+
+html[data-design="liquid-glass"][data-native-glass="true"] .app-nav,
+html[data-design="liquid-glass"][data-native-glass="true"] .app-nav:hover,
+html[data-design="liquid-glass"][data-native-glass="true"] .app-nav:focus-within,
+html[data-design="liquid-glass"][data-native-glass="true"] #music-player.now-playing-bar::before {
+  background: var(--lg-specular-sheen), var(--lg-fill-capsule);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 /* ---- Compact Phone Adjustments ---- */
 @media (max-width: 599px) {
   html[data-design="liquid-glass"] #music-player.now-playing-bar .np-right {
@@ -572,6 +611,15 @@ html[data-design="liquid-glass"] #now-playing-sheet #sheet-focus-art {
   html[data-design="liquid-glass"] #history-window {
     width: calc(100vw - 16px);
     height: calc(100vh - var(--titlebar-height) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 16px);
+  }
+}
+
+/* ---- Tablet / Wide iOS Liquid Glass Floating Capsule Alignment ---- */
+@media (min-width: 600px) {
+  html[data-design="liquid-glass"] .app-workspace,
+  html[data-design="liquid-glass"][data-sidebar-position="right"] .app-workspace {
+    padding-left: 0;
+    padding-right: 0;
   }
 }
 
@@ -691,7 +739,11 @@ html[data-design="liquid-glass"] #now-playing-sheet #sheet-focus-art {
     transition-timing-function: ease;
   }
 
-  html[data-design="liquid-glass"] button:active:not(:disabled) {
+  html[data-design="liquid-glass"] button:active:not(:disabled),
+  html[data-design="liquid-glass"] .app-nav .nav-btn:active:not(:disabled),
+  html[data-design="liquid-glass"] #music-player.now-playing-bar button:active:not(:disabled),
+  html[data-design="liquid-glass"] #now-playing-sheet .sheet-close-btn:active:not(:disabled),
+  html[data-design="liquid-glass"] #now-playing-sheet #sheet-focus-bar button:active:not(:disabled) {
     transform: none;
   }
 }
