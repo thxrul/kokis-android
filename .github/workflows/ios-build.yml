@@ -80,6 +80,12 @@ jobs:
           set -euo pipefail
           python3 -m pip install --disable-pip-version-check Pillow PyYAML
 
+      - name: Run web UI and Python preflight tests
+        run: |
+          set -euo pipefail
+          node --test tests/*.test.mjs
+          python3 -m unittest discover -s tests -p "test_*.py"
+
       - name: Install Rust stable and Apple iOS targets
         run: |
           set -euo pipefail
@@ -91,16 +97,22 @@ jobs:
           rustc --version
           cargo --version
 
-      - name: Cache Cargo and tauri-cli
+      - name: Cache Cargo registry and workspace build artifacts
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ~/.cargo/bin/cargo-tauri
             target
           key: kokis-ios-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: kokis-ios-${{ runner.os }}-
+
+      - name: Restore cached Tauri CLI 2.x
+        id: tauri-cli-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cargo/bin/cargo-tauri
+          key: kokis-tauri-cli-${{ runner.os }}-v2
 
       - name: Install Tauri CLI 2.x
         run: |
@@ -110,11 +122,12 @@ jobs:
           fi
           cargo tauri --version
 
-      - name: Run web UI and Python preflight tests
-        run: |
-          set -euo pipefail
-          node --test tests/*.test.mjs
-          python3 -m unittest discover -s tests -p "test_*.py"
+      - name: Save Tauri CLI 2.x cache
+        if: steps.tauri-cli-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cargo/bin/cargo-tauri
+          key: kokis-tauri-cli-${{ runner.os }}-v2
 
       - name: Resolve build mode and semantic version
         id: meta
@@ -378,6 +391,7 @@ jobs:
             "$SIM_ZIP"
 
           python3 tools/package_mobile_release.py --verify dist/ios
+          ls -lh dist/ios
 
       - name: Build signed iOS archive and TestFlight IPA
         if: steps.meta.outputs.build_type == 'archive' && steps.signing.outputs.signed == 'true'
@@ -405,6 +419,7 @@ jobs:
             "$IPA_PATH"
 
           python3 tools/package_mobile_release.py --verify dist/ios
+          ls -lh dist/ios
 
       - name: Upload iOS build artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

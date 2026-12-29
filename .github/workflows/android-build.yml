@@ -110,18 +110,24 @@ jobs:
           rustc --version
           cargo --version
 
-      - name: Cache Cargo, Gradle, and tauri-cli
+      - name: Cache Cargo and Gradle
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ~/.cargo/bin/cargo-tauri
             ~/.gradle/caches
             ~/.gradle/wrapper
             target
           key: kokis-android-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'plugins/**/build.gradle.kts') }}
           restore-keys: kokis-android-${{ runner.os }}-
+
+      - name: Restore cached Tauri CLI 2.x
+        id: tauri-cli-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cargo/bin/cargo-tauri
+          key: kokis-tauri-cli-${{ runner.os }}-v2
 
       - name: Install Tauri CLI 2.x
         run: |
@@ -130,6 +136,13 @@ jobs:
             cargo install tauri-cli --version "^2.0" --locked
           fi
           cargo tauri --version
+
+      - name: Save Tauri CLI 2.x cache
+        if: steps.tauri-cli-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cargo/bin/cargo-tauri
+          key: kokis-tauri-cli-${{ runner.os }}-v2
 
       - name: Run fast preflight tests (headless Rust, web UI, Python suites)
         run: |

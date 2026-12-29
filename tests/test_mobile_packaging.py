@@ -13,7 +13,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TAURI_CONF = REPO_ROOT / "src-tauri" / "tauri.conf.json"
@@ -175,34 +175,84 @@ class MobileIconsTests(unittest.TestCase):
             f"Missing required iOS icon sizes: {required_sizes - seen_sizes}",
         )
 
+    def _assert_matches_template(self, generated: Path, template: Path, label: str) -> None:
+        gen_files = {
+            str(p.relative_to(generated)): p
+            for p in sorted(generated.rglob("*"))
+            if p.is_file()
+        }
+        tpl_files = {
+            str(p.relative_to(template)): p
+            for p in sorted(template.rglob("*"))
+            if p.is_file()
+        }
+        self.assertEqual(set(gen_files.keys()), set(tpl_files.keys()), f"{label} file set drifted")
+        for rel in sorted(gen_files.keys()):
+            gen_path = gen_files[rel]
+            tpl_path = tpl_files[rel]
+            if gen_path.suffix.lower() != ".png":
+                self.assertEqual(
+                    gen_path.read_bytes(),
+                    tpl_path.read_bytes(),
+                    f"{label} non-PNG file drifted: {rel}",
+                )
+                continue
+            with Image.open(gen_path) as gen_img, Image.open(tpl_path) as tpl_img:
+                self.assertEqual(gen_img.size, tpl_img.size, f"{label} PNG size drifted: {rel}")
+                self.assertEqual(gen_img.mode, tpl_img.mode, f"{label} PNG mode drifted: {rel}")
+                diff = ImageChops.difference(gen_img, tpl_img)
+                extrema = diff.getextrema()
+                if extrema and isinstance(extrema[0], tuple):
+                    max_diff = max(hi for _, hi in extrema)
+                else:
+                    max_diff = extrema[1] if extrema else 0
+                self.assertLessEqual(
+                    max_diff,
+                    1,
+                    f"{label} PNG pixel diff exceeded 1 LSB ({max_diff}): {rel}",
+                )
+
     def test_icon_generator_is_deterministic(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            android_out = tmp_path / "android-res"
-            ios_out = tmp_path / "Assets.xcassets"
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    str(GENERATE_ICONS_SCRIPT),
-                    "--android-res",
-                    str(android_out),
-                    "--ios-xcassets",
-                    str(ios_out),
-                ],
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
+            android_out_1 = tmp_path / "run1-android-res"
+            ios_out_1 = tmp_path / "run1-Assets.xcassets"
+            android_out_2 = tmp_path / "run2-android-res"
+            ios_out_2 = tmp_path / "run2-Assets.xcassets"
+
+            for android_out, ios_out in (
+                (android_out_1, ios_out_1),
+                (android_out_2, ios_out_2),
+            ):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(GENERATE_ICONS_SCRIPT),
+                        "--android-res",
+                        str(android_out),
+                        "--ios-xcassets",
+                        str(ios_out),
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+            # Same-host runs must be byte-for-byte identical.
             self.assertEqual(
-                _snapshot_tree(android_out),
-                _snapshot_tree(ANDROID_TEMPLATES / "res"),
-                "Generated Android icons drifted from checked-in templates",
+                _snapshot_tree(android_out_1),
+                _snapshot_tree(android_out_2),
+                "Generated Android icons are not deterministic on the same host",
             )
             self.assertEqual(
-                _snapshot_tree(ios_out),
-                _snapshot_tree(IOS_TEMPLATES / "Assets.xcassets"),
-                "Generated iOS AppIcons drifted from checked-in templates",
+                _snapshot_tree(ios_out_1),
+                _snapshot_tree(ios_out_2),
+                "Generated iOS AppIcons are not deterministic on the same host",
             )
+
+            # Cross-platform template parity (handles ARM64 NEON / Apple zlib PNG encoding variance).
+            self._assert_matches_template(android_out_1, ANDROID_TEMPLATES / "res", "Android icons")
+            self._assert_matches_template(ios_out_1, IOS_TEMPLATES / "Assets.xcassets", "iOS AppIcons")
 
 
 class AppleManifestsAndTauriConfTests(unittest.TestCase):
