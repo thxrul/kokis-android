@@ -644,15 +644,15 @@ public enum KokisAudioFxTap {
       }
     )
 
-    var tapUnmanaged: Unmanaged<MTAudioProcessingTap>?
+    var tapOut: MTAudioProcessingTap?
     let status = MTAudioProcessingTapCreate(
       kCFAllocatorDefault,
       &callbacks,
       kMTAudioProcessingTapCreationFlag_PostEffects,
-      &tapUnmanaged
+      &tapOut
     )
 
-    guard status == noErr, let tap = tapUnmanaged?.takeRetainedValue() else {
+    guard status == noErr, let tap = tapOut else {
       // Balance passRetained if `init` never took ownership for `finalize`.
       if !context.didInit {
         Unmanaged.passUnretained(context).release()

@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 45
     env:
       CARGO_TERM_COLOR: always
+      IPHONEOS_DEPLOYMENT_TARGET: '15.0'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
         with:
@@ -342,7 +343,7 @@ jobs:
             exit 1
           fi
 
-          SIM_ZIP="${RUNNER_TEMP}/KokisMobile-ios-simulator.zip"
+          SIM_ZIP="${RUNNER_TEMP}/KokisMobile-${APP_VERSION}-ios-simulator.zip"
           rm -f "$SIM_ZIP"
           ditto -c -k --sequesterRsrc --keepParent "$SIM_APP_BUNDLE" "$SIM_ZIP"
 
@@ -373,7 +374,7 @@ jobs:
           rm -rf "$PAYLOAD_ROOT"
           mkdir -p "${PAYLOAD_ROOT}/Payload"
           cp -R "$DEV_APP_BUNDLE" "${PAYLOAD_ROOT}/Payload/"
-          DEV_IPA="${RUNNER_TEMP}/KokisMobile-ios-arm64-unsigned.ipa"
+          DEV_IPA="${RUNNER_TEMP}/KokisMobile-${APP_VERSION}-ios-arm64-unsigned.ipa"
           rm -f "$DEV_IPA"
           (
             cd "$PAYLOAD_ROOT"

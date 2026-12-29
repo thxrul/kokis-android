@@ -65,7 +65,7 @@ sha256sum --check SHA256SUMS.txt
    signed with a different key before installing.)*
 3. Launch **Kokis Mobile** and either **Sign in with Google** (stored securely in
    **Android Keystore**) or **Continue without signing in** as a guest.
-4. An `.aab` bundle (`KokisMobile-0.1.0-beta.1-android-app-release-unsigned.aab`)
+4. An `.aab` bundle (`KokisMobile-0.1.0-beta.1-android-app-universal-release.aab`)
    is also attached for `bundletool` or Play Store internal testing.
 
 ### iOS (Liquid Glass — iOS 15+ ARM64)
@@ -166,19 +166,27 @@ Build from source with Rust and `libmpv` — see [Building from source](#buildin
 
 ### Appearance
 
-- A **Material 3** design with frosted-glass surfaces, a custom frameless
-  titlebar, and artwork-driven ambient backgrounds.
+- **Dual platform-native design systems:**
+  - **Android & Desktop:** **Material 3** tonal surfaces, Material You dynamic
+    palette support on Android, adaptive bottom bar / tablet navigation rail,
+    and a custom frameless titlebar on desktop.
+  - **iOS:** **Liquid Glass** (`web/liquid-glass.css` plus optional runtime
+    `UIGlassEffect` / `UIVisualEffectView` underlay on iOS 26+ with clean
+    `UIBlurEffect` fallback on iOS 15–18), floating capsule tab bar &
+    mini-player capsule, haptics, and swipe gestures.
+  - Override anytime in **Settings → Appearance** (`Auto` / `Material 3` /
+    `Liquid Glass`).
 - **3 themes** (dark, light, black) × **3 contrast levels** × **5 palettes**
   (violet, ocean, forest, amber, rose), plus a custom accent hue and an
   optional **dynamic accent colour** picked from the current artwork.
 - Layout controls: sidebar side/position/style, density (compact /
   comfortable / spacious), corner roundness, player bar style (docked or
-  floating), font scaling, startup page, and blur intensity — including a
-  custom blur amount.
+  floating), font scaling (plus iOS Dynamic Type clamping), startup page, and
+  blur intensity — including a custom blur amount.
 - **Animated cover art:** where the album has an official animated cover
   (sourced from Apple Music's catalogue), it plays muted and looping over the
   artwork. Toggle it off in Settings; it also pauses automatically when
-  motion reduction is on, when lyrics focus is active, or when the window is
+  motion reduction is on, when lyrics focus is active, or when the app is
   hidden.
 - Accessibility is built in: spring motion honours your system's
   reduced-motion setting, translucency falls back to solid surfaces for
@@ -205,26 +213,33 @@ Build from source with Rust and `libmpv` — see [Building from source](#buildin
 For readers who want the shape of it without the deep end:
 
 ```
-┌─────────────────────────────── Kokis Player ───────────────────────────────┐
+┌─────────────────────────────── Kokis Mobile ───────────────────────────────┐
 │                                                                            │
-│   Web UI (HTML/CSS/JS, no framework)                                       │
-│        │  asks the Rust backend for things via Tauri commands              │
+│   Shared Web UI (HTML/CSS/JS, zero framework)                              │
+│     ├─ Android & Desktop: Material 3 (`style.css`)                         │
+│     └─ iOS: Liquid Glass (`liquid-glass.css` + native glass underlay)      │
+│        │  calls Rust commands & native Tauri v2 mobile plugins             │
 │        ▼                                                                   │
 │   Rust backend (the "brain")                                               │
 │     ├─ YouTube Music client ──► music.youtube.com (search, browse,         │
-│     │                            lyrics, stream links, your library)      │
-│     ├─ Audio engine (libmpv) ──► plays the actual sound, applies EQ/FX    │
-│     ├─ Local library ──────────► queue, playlists, history, downloads,     │
-│     │                            settings — plain JSON files on disk      │
-│     └─ Artwork & lyrics ───────► cover images, animated covers, synced     │
-│                                  lyrics from several providers            │
+│     │                            lyrics, stream links, your library)       │
+│     ├─ Loopback Range proxy ──► authenticated 127.0.0.1 HTTP/1.1 proxy     │
+│     ├─ Native audio engine  ──► Android Media3/ExoPlayer + 10-band EQ      │
+│     │                           iOS AVQueuePlayer + MTAudioProcessingTap   │
+│     │                           Desktop libmpv playback & FX               │
+│     ├─ Local library ─────────► queue, playlists, history, downloads,      │
+│     │                            settings — plain JSON files on disk       │
+│     └─ Native UX & security ──► Keystore/Keychain, login sheets, haptics,  │
+│                                  predictive back, Android Auto / CarPlay   │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
 - **Playback is native, not a web page.** The app never loads the YouTube
   Music website as its player. It asks YouTube Music's backend for a short-lived
-  stream link and plays it with the **mpv** audio engine, which also handles
-  the equalizer, tempo/pitch, normalization, and gapless playback.
+  stream link, serves it through a token-authenticated `127.0.0.1` HTTP Range
+  proxy with mid-track 403 lease refresh, and plays it natively via **Media3 /
+  ExoPlayer** on Android, **AVQueuePlayer + `MTAudioProcessingTap`** on iOS, or
+  **`libmpv`** on desktop.
 - **Search & browsing** go through the same backend API the official
   YouTube Music apps use, so results (including your own playlists and likes
   when signed in) match what you'd see elsewhere.
@@ -239,23 +254,28 @@ For readers who want the shape of it without the deep end:
 
 | Piece | Path | What it does |
 |---|---|---|
-| Desktop shell | `src-tauri/` | Tauri v2 app: window, commands, login window, settings/history windows. |
-| Web UI | `web/` | Zero-framework Material 3 frontend (`index.html`, `shell.js`, `music.js`, `ui-common.js`, `style.css`). No build step. |
-| YouTube Music client | `crates/youtube-account/` | Talks to the YouTube Music backend: home/explore, search, albums, artists, your library, lyrics, stream resolution, artwork, animated covers. |
-| Audio engine | `crates/audio-spike/` | `libmpv` playback, EQ/FX chain, chunked streaming with lease refresh, verified downloads. |
+| Tauri v2 app shell | `src-tauri/` | Desktop & mobile entrypoints, CSP/capabilities, Android & iOS templates (`android-templates/`, `ios-templates/`). |
+| Native audio plugin | `plugins/tauri-plugin-kokis-audio/` | Android Media3/ExoPlayer + `DynamicsProcessing` 10-band EQ; iOS `AVQueuePlayer` + `MTAudioProcessingTap` + `MPNowPlayingInfoCenter`. |
+| Native auth & export plugin | `plugins/tauri-plugin-kokis-auth/` | Android Keystore AES-256-GCM & iOS Keychain `SecretStore`, isolated login sheets, `MediaStore.Downloads` & Files exporter. |
+| Native platform UX plugin | `plugins/tauri-plugin-kokis-platform/` | Material You, edge-to-edge, API 33+ predictive back, runtime iOS `UIGlassEffect`, haptics, share sheet, Android Auto & CarPlay. |
+| Web UI | `web/` | Zero-framework frontend (`index.html`, `shell.js`, `music.js`, `ui-common.js`, `style.css`, scoped `liquid-glass.css`). No build step. |
+| YouTube Music client | `crates/youtube-account/` | Talks to the YouTube Music backend: home/explore, search, albums, artists, library, lyrics, streams, artwork (`rustls` on mobile). |
+| Audio core & proxy | `crates/audio-spike/` | `AudioEngine` trait, authenticated loopback HTTP Range proxy, `libmpv` desktop backend, downloads. |
 | Local core | `crates/kyuutube-core/` | Queue, local playlists, history/stats, downloads + quota, sleep timer, settings, backup/restore. |
-| Installer | `tools/installer/`, `tools/build_installer.ps1` | Small native Windows installer that unpacks the portable build. |
+| Mobile tooling | `tools/` | Icon generator, idempotent Android/iOS patcher, multi-ABI NDK checker, release bundler, desktop & mobile perf profilers. |
 
 ---
 
 ## Privacy & security
 
-- **Sign-in stays on your machine.** When you sign in, a temporary login-only
-  window opens YouTube Music; the app reads only that window's session
-  cookies, verifies your account, and stores the session in your operating
-  system's credential store (Windows Credential Manager, macOS Keychain, or
-  Linux Secret Service). Cookies and signed media links never reach the web
-  UI, and remote windows cannot call app commands at all.
+- **Sign-in stays on your device.** When you sign in, an isolated temporary
+  login sheet opens YouTube Music with zero JS bridge (`WebView` on Android,
+  non-persistent `WKWebView` on iOS, temporary window on desktop); the app
+  reads only that sheet's session cookies, verifies your account, and stores the
+  session in your OS credential store (**Android Keystore** AES-256-GCM, **iOS
+  Keychain** `AfterFirstUnlockThisDeviceOnly`, Windows Credential Manager,
+  macOS Keychain, or Linux Secret Service). Cookies and signed media links
+  never reach the web UI, and remote windows cannot call app commands at all.
 - **No telemetry, no ads, no tracking.** Listening history is a local file you
   can view or clear. There is no ad skipping and no way to bypass
   subscription restrictions — protected or restricted content is refused.
