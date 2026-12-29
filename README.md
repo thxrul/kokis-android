@@ -20,23 +20,23 @@ with **dual platform-native design systems**:
 - **Desktop (Windows / Linux / macOS)** — keeps the existing **Material 3**
   desktop experience with `libmpv` playback unchanged.
 
-> **Status:** All 5 phases of Kokis Mobile are implemented — see the completed
-> roadmap in [`docs/MOBILE_PORT_PLAN.md`](docs/MOBILE_PORT_PLAN.md), the
-> physical hardware & store sign-off guide in
-> [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md), and desktop caveats
-> in [To be fixed](#to-be-fixed).
+> **Status:** **Beta 1 (`v0.1.0-beta.1`)** — all 5 porting phases implemented.
+> Download compiled Android & iOS builds from
+> [Releases (`v0.1.0-beta.1`)](https://github.com/thxrul/kokis-mobile/releases/tag/v0.1.0-beta.1),
+> review the architecture in [`docs/MOBILE_PORT_PLAN.md`](docs/MOBILE_PORT_PLAN.md),
+> and follow [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md) for physical-device smoke tests.
 
 ---
 
 ## Table of contents
 
+- [Beta 1 Installation (Android & iOS)](#getting-started)
 - [Mobile Port Roadmap](docs/MOBILE_PORT_PLAN.md)
 - [Release Checklist (Android & iOS)](docs/RELEASE_CHECKLIST.md)
-- [Getting started](#getting-started)
 - [Features](#features)
 - [How it works (the short version)](#how-it-works-the-short-version)
 - [Privacy & security](#privacy--security)
-- [To be fixed](#to-be-fixed)
+- [Known Beta 1 Limitations](#to-be-fixed)
 - [Building from source](#building-from-source)
 - [Building & CI (Android & iOS)](#building--ci-android--ios)
 - [Project layout](#project-layout)
@@ -48,38 +48,39 @@ with **dual platform-native design systems**:
 
 ## Getting started
 
-### Option A — Install the Windows build (easiest)
+Download the **Beta 1 (`v0.1.0-beta.1`)** release assets from the
+[GitHub Releases page](https://github.com/thxrul/kokis-mobile/releases/tag/v0.1.0-beta.1)
+and verify checksums against `SHA256SUMS.txt`:
 
-1. Download `kYuutube-0.0.1-windows-x86_64-setup.exe` from the **Releases**
-   page of this repository (or from the `releases/` folder if you built it
-   yourself).
-2. Run the installer and follow the prompts. It installs the app plus the
-   audio engine it needs (`libmpv`).
-3. Launch **Kokis Player** and either:
-   - **Sign in with Google** to use your own library (your playlists, likes,
-     uploads, podcasts), or
-   - **Continue without signing in** to browse and listen as a guest.
+```bash
+sha256sum --check SHA256SUMS.txt
+```
 
-### Option B — Run the portable build
+### Android (Material 3 — Android 7.0+ / API 24+)
 
-The `builds/` folder contains the same files the installer installs:
+1. Download **`KokisMobile-0.1.0-beta.1-android-universal-beta.apk`** (universal
+   `arm64-v8a`, `armeabi-v7a`, and `x86_64`).
+2. Open the APK on your device and allow **Install unknown apps** when prompted.
+   *(Beta APKs are signed with an ephemeral beta key — uninstall any prior build
+   signed with a different key before installing.)*
+3. Launch **Kokis Mobile** and either **Sign in with Google** (stored securely in
+   **Android Keystore**) or **Continue without signing in** as a guest.
+4. An `.aab` bundle (`KokisMobile-0.1.0-beta.1-android-app-release-unsigned.aab`)
+   is also attached for `bundletool` or Play Store internal testing.
 
-| File | What it is |
-|---|---|
-| `kyuutube-desktop-spike.exe` | The app itself |
-| `kyuutube-audio-spike.exe` | Small helper that powers audio playback |
-| `libmpv-2.dll` | The native audio engine (mpv) |
-| `WebView2Loader.dll` | Needed by the Windows webview |
+### iOS (Liquid Glass — iOS 15+ ARM64)
 
-Keep all four files in the same folder and double-click
-`kyuutube-desktop-spike.exe`. No installation needed.
+1. Download **`KokisMobile-0.1.0-beta.1-ios-arm64-unsigned.ipa`** and sideload it
+   onto your iPhone or iPad with **AltStore**, **SideStore**, or **Sideloadly**
+   (which re-signs the `.ipa` with your Apple ID).
+2. Or download **`KokisMobile-0.1.0-beta.1-ios-simulator.zip`**, unzip it, and
+   drop the `.app` onto an Apple Silicon Xcode **iOS Simulator**.
+3. Sign in with Google inside the isolated `WKWebView` sheet (stored securely in
+   **iOS Keychain**), or browse and play in guest mode.
 
-### What you'll need
+### Desktop (Linux / macOS / Windows)
 
-- **Windows 10/11 (64-bit)** for the pre-built installer.
-- An internet connection for streaming, search, and lyrics.
-- No Google Cloud project, API key, or browser cookie export — sign-in happens
-  in a built-in login window.
+Build from source with Rust and `libmpv` — see [Building from source](#building-from-source).
 
 > **A note on availability:** YouTube Music has no official public API, so this
 > app talks to the same backend the official apps use. YouTube can change that
@@ -272,23 +273,25 @@ For readers who want the shape of it without the deep end:
 
 ## To be fixed
 
-Being straight about where things stand:
+Known **Beta 1 (`v0.1.0-beta.1`)** caveats:
 
-- **HTTP 403 playback errors — fixed.** Mid-track playback cutoffs caused by
-  refused stream links (HTTP 403) have been resolved: expiring stream links
-  are now refreshed transparently during playback rather than cutting the
-  song off.
+- **Beta signing (no store cert yet).** Android ships a universal beta-signed
+  APK (installable directly) plus an unsigned release `.aab`. iOS ships an
+  unsigned ARM64 `.ipa` (sideload via AltStore, SideStore, or Sideloadly) plus
+  an Xcode Simulator `.zip`. Always verify downloads against `SHA256SUMS.txt`.
+- **Real-device smoke ongoing.** All unit, Rust workspace, multi-ABI Android
+  NDK, Gradle Kotlin, and Swift/Xcode build checks run in CI; physical hardware
+  testing for Bluetooth, CarPlay, Android Auto, and battery/thermal audits is
+  tracked in [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md).
 - **Guest mode has no library.** Likes, uploads, podcasts, and your YouTube
   playlists need sign-in.
 - **Animated covers aren't universal.** Only albums with an official animated
   cover get one, and the lookup needs an internet connection.
 - **Lyrics availability varies.** Some tracks have no usable lyrics anywhere;
   the app shows "No lyrics available" rather than guessing.
-- **Windows-first.** The pre-built installer is Windows x86_64. The source
-  also builds for Linux and macOS, but those builds are less exercised.
-- **Early version.** v0.0.1 has no auto-update and is not code-signed, so
-  Windows SmartScreen may warn on first launch. Verify downloads against the
-  included `SHA256SUMS.txt` checksums.
+- **No auto-update.** Check the
+  [Releases page](https://github.com/thxrul/kokis-mobile/releases) for newer
+  beta builds.
 
 ---
 
@@ -296,39 +299,21 @@ Being straight about where things stand:
 
 ### Prerequisites
 
-- [Rust](https://www.rust-lang.org/tools/install) (stable, MSVC toolchain on Windows)
-- On Windows: the [WebView2 runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
-  (usually already installed on Windows 10/11) and `libmpv-2.dll` placed next
-  to the built executable (the release build in `builds/` includes one).
-- Node.js (for running the JavaScript tests) and Python 3 (for a couple of
-  packaging tests) — only needed for the test suite.
+- [Rust](https://www.rust-lang.org/tools/install) (stable toolchain)
+- Desktop playback requires `libmpv` (`libmpv2` on Linux, Homebrew `mpv` on
+  macOS, or `libmpv-2.dll` next to the binary on Windows)
+- Node.js 22+ and Python 3.12+ (with Pillow/PyYAML for mobile icon and
+  workflow tests)
 
-### Build & run
+### Desktop build & run
 
-```powershell
-# Build everything (workspace of 4 crates)
-cargo build --release --locked --workspace
+```bash
+# Build workspace (Rust core + Tauri v2 desktop shell + mobile plugin crates)
+cargo build --release --workspace
 
-# Stage the portable build into builds\ and make the Windows installer
-# into releases\ (kYuutube-0.0.1-windows-x86_64-setup.exe)
-.\tools\build_installer.ps1
+# Run tests with libmpv
+KYUUTUBE_MPV_LIBRARY=/usr/lib/x86_64-linux-gnu/libmpv.so.2 KYUUTUBE_NULL_OUTPUT=1 cargo test --workspace
 ```
-
-Then run `builds\kyuutube-desktop-spike.exe` (keep `libmpv-2.dll` and
-`WebView2Loader.dll` in the same folder).
-
-For day-to-day development, `cargo run --release` also works from the
-workspace root. On Windows you can force software rendering if GPU
-acceleration gives you trouble by setting `KYUUTUBE_SOFTWARE_RENDER=1`.
-
-### Packaging notes
-
-- `tools/build_installer.ps1` copies the four release files into `builds/`,
-  writes `SHA256SUMS.txt`, compresses them, and appends the payload to a
-  small native installer stub → `releases/kYuutube-<version>-windows-x86_64-setup.exe`.
-- `tools/package_spike.py` / `tools/package_alpha.py` are older helpers used
-  by CI to assemble preview bundles; the GitHub Actions workflows in
-  `.github/workflows/` build for Windows, Linux, and macOS.
 
 ---
 
@@ -350,8 +335,9 @@ bash tools/check_android_rust.sh
 cargo tauri android init
 python3 tools/configure_mobile_project.py --android
 
-# 3. Build APK / Play Store AAB (add --debug for unsigned/debug local testing)
-cargo tauri android build --apk --aab
+# 3. Build APK / Play Store AAB (add --debug for debug local testing)
+cargo tauri android build --apk --target aarch64 --target armv7 --target x86_64
+cargo tauri android build --aab --target aarch64 --target armv7 --target x86_64
 ```
 
 ### iOS (macOS with Xcode 16+)
@@ -373,8 +359,9 @@ cargo tauri ios build --target aarch64-apple-ios-sim
 | Workflow | Runner | Purpose |
 |---|---|---|
 | [`.github/workflows/ci-verify.yml`](.github/workflows/ci-verify.yml) | `ubuntu-24.04` | Host Rust + `libmpv` tests, mobile-decoupled audio tests, strict Clippy, `tools/check_android_rust.sh` (3 ABIs), JS/Python tests, and `bench_frontend.mjs` + `bench_mobile.mjs` |
-| [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | `ubuntu-24.04` | `tauri android init` + `tools/configure_mobile_project.py --android`, debug APK on PRs, signed release APK + AAB on `v*` tags/`release` dispatch, `tools/package_mobile_release.py` + `SHA256SUMS.txt` |
-| [`.github/workflows/ios-build.yml`](.github/workflows/ios-build.yml) | `macos-15` | Swift plugin checks, `tauri ios init` + `tools/configure_mobile_project.py --ios`, Simulator `.app` on PRs, signed TestFlight/App Store `.ipa` on `v*` tags/`archive` dispatch, `tools/package_mobile_release.py` + `SHA256SUMS.txt` |
+| [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | `ubuntu-24.04` | `tauri android init` + `tools/configure_mobile_project.py --android`, Kotlin JVM unit tests, debug APK on PRs, release beta-signed universal APK + AAB (or keystore-signed when secrets are set), `tools/package_mobile_release.py` + `SHA256SUMS.txt` |
+| [`.github/workflows/ios-build.yml`](.github/workflows/ios-build.yml) | `macos-15` | SwiftPM plugin tests, `tauri ios init` + `tools/configure_mobile_project.py --ios`, ARM64 sideload `.ipa` + Simulator `.zip` (or signed TestFlight/App Store `.ipa` when secrets are set), `tools/package_mobile_release.py` + `SHA256SUMS.txt` |
+| [`.github/workflows/beta-release.yml`](.github/workflows/beta-release.yml) | `ubuntu-24.04` | Manual release publisher combining verified Android & iOS CI artifacts with unified `SHA256SUMS.txt` into a GitHub Pre-release |
 
 ---
 
@@ -400,7 +387,7 @@ cargo tauri ios build --target aarch64-apple-ios-sim
 │  └─ kyuutube-core/       Queue, playlists, history, downloads, sleep timer, settings
 ├─ tools/                  Mobile project patcher, icon generator, multi-ABI NDK check, release bundler, perf profilers
 ├─ tests/                  JS UI tests, Python provisioning/mobile-packaging/release tests
-├─ .github/workflows/      ci-verify.yml, android-build.yml, ios-build.yml (plus desktop workflows)
+├─ .github/workflows/      ci-verify.yml, android-build.yml, ios-build.yml, beta-release.yml
 ├─ docs/                   MOBILE_PORT_PLAN.md, RELEASE_CHECKLIST.md, BUGFIX_NOTES.md
 ├─ PERFORMANCE.md          Measured desktop & mobile performance baselines and budgets
 └─ TEST_REPORT.md          Test results and verification notes
@@ -434,10 +421,10 @@ node tools/bench_frontend.mjs
 node tools/bench_mobile.mjs --check-budgets
 ```
 
-Performance tooling lives in `tools/bench_frontend.mjs` (frontend hot paths),
-`tools/bench_mobile.mjs` (mobile hot paths + CSS `backdrop-filter` / accessibility
-budget profiler), and `tools/run_windows_perf.ps1` (Windows process-tree idle
-measurement); results are recorded in [`PERFORMANCE.md`](PERFORMANCE.md).
+Performance tooling lives in `tools/bench_frontend.mjs` (frontend hot paths)
+and `tools/bench_mobile.mjs` (mobile hot paths + CSS `backdrop-filter` /
+accessibility budget profiler); results are recorded in
+[`PERFORMANCE.md`](PERFORMANCE.md).
 
 ---
 
@@ -445,18 +432,18 @@ measurement); results are recorded in [`PERFORMANCE.md`](PERFORMANCE.md).
 
 | Symptom | What to try |
 |---|---|
-| A song keeps stopping or won't play | Try again, lower the quality in Settings → Audio FX, or skip to another track. (The old HTTP 403 mid-track cutoff is fixed — see [To be fixed](#to-be-fixed).) |
+| Android blocks APK install | Enable **Install unknown apps** for your browser/file manager. If upgrading from a build signed with a different key, uninstall the previous app first. |
+| iOS says app is untrusted or unsigned | Sideload `KokisMobile-0.1.0-beta.1-ios-arm64-unsigned.ipa` using AltStore, SideStore, or Sideloadly so it is re-signed with your Apple ID, then trust your developer profile in **Settings → General → VPN & Device Management**. |
+| A song keeps stopping or won't play | Try again, lower the quality in Settings → Audio FX, or skip to another track. (Mid-track HTTP 403 expiration is recovered automatically via lease refresh.) |
 | Lyrics look wrong or are missing | Some tracks simply have no lyrics; the app says so instead of showing junk. Synced lyrics depend on external providers being reachable. |
 | "Saved session paused" banner | Your sign-in is saved but YouTube Music couldn't be reached — check your connection, then hit **Retry connection**. |
-| Windows SmartScreen warning | The build isn't code-signed yet. Verify the SHA-256 checksum in `SHA256SUMS.txt`, then choose *More info → Run anyway*. |
-| Sluggish or flickery UI | The app enables WebView2 GPU acceleration by default; set `KYUUTUBE_SOFTWARE_RENDER=1` before launching to fall back to software rendering. |
 | Downloaded song won't play | The file failed its integrity check. Remove it from Downloads and download it again. |
 
 ---
 
 ## Disclaimer
 
-Kokis Player is an independent, unofficial project. It is not affiliated with,
+Kokis Mobile is an independent, unofficial project. It is not affiliated with,
 endorsed by, or connected to Google, YouTube, YouTube Music, Apple, or mpv.
 YouTube Music does not offer a public API; this app's unofficial integration
 may break when YouTube changes its backend. Please respect YouTube Music's

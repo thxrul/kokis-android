@@ -176,11 +176,35 @@ jobs:
           (
             cd src-tauri/gen/android
             chmod +x gradlew
-            ./gradlew \
-              :tauri-plugin-kokis-audio:testDebugUnitTest \
-              :tauri-plugin-kokis-auth:testDebugUnitTest \
-              :tauri-plugin-kokis-platform:testDebugUnitTest \
-              --no-daemon
+            mapfile -t TASKS < <(python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          targets = [
+              "tauri-plugin-kokis-audio",
+              "tauri-plugin-kokis-auth",
+              "tauri-plugin-kokis-platform",
+          ]
+          settings_texts = []
+          for candidate in ("settings.gradle", "settings.gradle.kts", "tauri.settings.gradle"):
+              p = Path(candidate)
+              if p.is_file():
+                  settings_texts.append(p.read_text(encoding="utf-8", errors="ignore"))
+          combined = "\n".join(settings_texts)
+          included = re.findall(r"include\s*\(?['\"]:([^'\"\n]+)['\"]", combined)
+          tasks = []
+          for name in targets:
+              matched = next((inc for inc in included if inc == name or name in inc), None)
+              if matched:
+                  tasks.append(f":{matched}:testDebugUnitTest")
+          if not tasks:
+              tasks = [f":{name}:testDebugUnitTest" for name in targets]
+          for t in tasks:
+              print(t)
+          PY
+            )
+            echo "Running Gradle unit tests: ${TASKS[*]}"
+            ./gradlew "${TASKS[@]}" --no-daemon
           )
 
       - name: Configure ephemeral Android release keystore (when signing secrets are present)
@@ -202,7 +226,7 @@ jobs:
 
           if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "Android release signing secrets are not fully configured; falling back to unsigned preview."
+            echo "Android release signing secrets are not fully configured; will produce beta-signed installable APK + unsigned AAB preview."
             exit 0
           fi
 
@@ -246,10 +270,10 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$BUILD_TYPE" = "debug" ]; then
-            cargo tauri android build --debug --apk
+            cargo tauri android build --debug --apk --target aarch64 --target armv7 --target x86_64
           else
-            cargo tauri android build --apk
-            cargo tauri android build --aab
+            cargo tauri android build --apk --target aarch64 --target armv7 --target x86_64
+            cargo tauri android build --aab --target aarch64 --target armv7 --target x86_64
           fi
 
       - name: Package and verify Android release bundle
@@ -272,10 +296,54 @@ jobs:
                 ! -name '*androidTest*' ! -name '*debug*' ! -name '*-unsigned.apk' | sort
             )
           else
-            mapfile -t ARTIFACTS < <(
-              find "$OUTPUTS_ROOT" -type f \( -name '*.apk' -o -name '*.aab' \) \
-                ! -name '*androidTest*' ! -name '*debug*' | sort
-            )
+            ARTIFACTS=()
+            UNSIGNED_APK="$(find "$OUTPUTS_ROOT" -type f -name '*universal*unsigned.apk' ! -name '*androidTest*' | sort | head -n 1 || true)"
+            if [ -z "$UNSIGNED_APK" ]; then
+              UNSIGNED_APK="$(find "$OUTPUTS_ROOT" -type f -name '*-unsigned.apk' ! -name '*androidTest*' | sort | head -n 1 || true)"
+            fi
+            if [ -n "$UNSIGNED_APK" ]; then
+              SIGN_DIR="${RUNNER_TEMP}/kokis-android-signing"
+              umask 077
+              mkdir -p "$SIGN_DIR"
+              chmod 700 "$SIGN_DIR"
+              BETA_KS="${SIGN_DIR}/beta-ephemeral.keystore"
+              BETA_PW="$(openssl rand -hex 24)"
+              keytool -genkeypair -v \
+                -keystore "$BETA_KS" \
+                -storepass "$BETA_PW" \
+                -keypass "$BETA_PW" \
+                -alias kokis-beta \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 365 \
+                -dname "CN=Kokis Mobile Beta, O=thxrul, C=US" >/dev/null 2>&1
+              chmod 600 "$BETA_KS"
+              BUILD_TOOLS_DIR="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}"
+              ALIGNED_APK="${SIGN_DIR}/aligned.apk"
+              BETA_APK="${SIGN_DIR}/KokisMobile-${APP_VERSION}-android-universal-beta.apk"
+              "${BUILD_TOOLS_DIR}/zipalign" -p -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+              "${BUILD_TOOLS_DIR}/apksigner" sign \
+                --ks "$BETA_KS" \
+                --ks-pass "pass:${BETA_PW}" \
+                --key-pass "pass:${BETA_PW}" \
+                --ks-key-alias kokis-beta \
+                --v1-signing-enabled true \
+                --v2-signing-enabled true \
+                --v3-signing-enabled true \
+                --out "$BETA_APK" \
+                "$ALIGNED_APK"
+              "${BUILD_TOOLS_DIR}/apksigner" verify --print-certs "$BETA_APK"
+              ARTIFACTS+=("$BETA_APK")
+            fi
+            while IFS= read -r aab; do
+              ARTIFACTS+=("$aab")
+            done < <(find "$OUTPUTS_ROOT" -type f -name '*.aab' ! -name '*androidTest*' ! -name '*debug*' | sort)
+            if [ "${#ARTIFACTS[@]}" -eq 0 ]; then
+              mapfile -t ARTIFACTS < <(
+                find "$OUTPUTS_ROOT" -type f \( -name '*.apk' -o -name '*.aab' \) \
+                  ! -name '*androidTest*' ! -name '*debug*' | sort
+              )
+            fi
           fi
           if [ "${#ARTIFACTS[@]}" -eq 0 ]; then
             echo "No Android .apk or .aab build outputs found under ${OUTPUTS_ROOT}" >&2

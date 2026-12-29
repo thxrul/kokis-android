@@ -283,7 +283,7 @@ jobs:
           echo "signed=true" >> "$GITHUB_OUTPUT"
           echo "Configured ephemeral Apple signing keychain and provisioning profile."
 
-      - name: Build unsigned iOS Simulator app bundle
+      - name: Build unsigned iOS Simulator bundle and ARM64 sideload IPA
         if: steps.meta.outputs.build_type != 'archive' || steps.signing.outputs.signed != 'true'
         env:
           APP_VERSION: ${{ steps.meta.outputs.app_version }}
@@ -308,6 +308,7 @@ jobs:
           PY
           )"
 
+          # 1. iOS Simulator app bundle (.zip)
           SYMROOT="${RUNNER_TEMP}/ios-sim-build"
           rm -rf "$SYMROOT"
           xcodebuild build \
@@ -322,15 +323,49 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             SYMROOT="$SYMROOT"
 
-          APP_BUNDLE="$(find "$SYMROOT" -maxdepth 4 -name '*.app' -type d | sort | head -n 1)"
-          if [ -z "$APP_BUNDLE" ]; then
+          SIM_APP_BUNDLE="$(find "$SYMROOT" -maxdepth 4 -name '*.app' -type d | sort | head -n 1)"
+          if [ -z "$SIM_APP_BUNDLE" ]; then
             echo "Built iOS Simulator .app bundle not found under ${SYMROOT}" >&2
             exit 1
           fi
 
-          SIM_ZIP="${RUNNER_TEMP}/KokisMobile-ios-sim.zip"
+          SIM_ZIP="${RUNNER_TEMP}/KokisMobile-ios-simulator.zip"
           rm -f "$SIM_ZIP"
-          ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$SIM_ZIP"
+          ditto -c -k --sequesterRsrc --keepParent "$SIM_APP_BUNDLE" "$SIM_ZIP"
+
+          # 2. Unsigned ARM64 iOS device .ipa (sideloadable via AltStore, SideStore, or Sideloadly)
+          cargo build --release --target aarch64-apple-ios --lib -p kokis-mobile
+          DEV_SYMROOT="${RUNNER_TEMP}/ios-dev-build"
+          rm -rf "$DEV_SYMROOT"
+          xcodebuild build \
+            -project "$XCODEPROJ" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            SYMROOT="$DEV_SYMROOT"
+
+          DEV_APP_BUNDLE="$(find "$DEV_SYMROOT" -maxdepth 4 -name '*.app' -type d | sort | head -n 1)"
+          if [ -z "$DEV_APP_BUNDLE" ]; then
+            echo "Built iOS device .app bundle not found under ${DEV_SYMROOT}" >&2
+            exit 1
+          fi
+
+          PAYLOAD_ROOT="${RUNNER_TEMP}/ios-ipa-payload"
+          rm -rf "$PAYLOAD_ROOT"
+          mkdir -p "${PAYLOAD_ROOT}/Payload"
+          cp -R "$DEV_APP_BUNDLE" "${PAYLOAD_ROOT}/Payload/"
+          DEV_IPA="${RUNNER_TEMP}/KokisMobile-ios-arm64-unsigned.ipa"
+          rm -f "$DEV_IPA"
+          (
+            cd "$PAYLOAD_ROOT"
+            zip -qr "$DEV_IPA" Payload
+          )
 
           rm -rf dist/ios
           python3 tools/package_mobile_release.py \
@@ -339,6 +374,7 @@ jobs:
             --commit "$SOURCE_SHA" \
             --out dist/ios \
             --allow-unsigned-preview \
+            "$DEV_IPA" \
             "$SIM_ZIP"
 
           python3 tools/package_mobile_release.py --verify dist/ios

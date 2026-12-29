@@ -292,6 +292,13 @@ def patch_ios_info_plist(
         overlay = load_plist_dict(overlay_path)
         merged = merge_plist_dict(merged, overlay)
 
+    short_ver = merged.get("CFBundleShortVersionString")
+    if isinstance(short_ver, str) and "-" in short_ver:
+        base_ver = short_ver.split("-", 1)[0]
+        parts = base_ver.split(".")
+        if len(parts) == 3 and all(part.isdigit() for part in parts):
+            merged["CFBundleShortVersionString"] = base_ver
+
     if merged == original:
         return
 

@@ -310,6 +310,7 @@ class ConfigureMobileProjectTests(unittest.TestCase):
         base_plist = {
             "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
             "CFBundleName": "Kokis Mobile",
+            "CFBundleShortVersionString": "0.1.0-beta.1",
             "UIBackgroundModes": ["fetch", "audio"],
             "NSAppTransportSecurity": {"NSAllowsArbitraryLoads": False},
             "UIApplicationSceneManifest": {
@@ -397,6 +398,7 @@ class ConfigureMobileProjectTests(unittest.TestCase):
 
             plist_data = plistlib.loads((bundle_dir / "Info.plist").read_bytes())
             self.assertEqual(plist_data["CFBundleIdentifier"], "$(PRODUCT_BUNDLE_IDENTIFIER)")
+            self.assertEqual(plist_data["CFBundleShortVersionString"], "0.1.0")
             self.assertEqual(plist_data["UIBackgroundModes"], ["fetch", "audio"])
             self.assertEqual(
                 plist_data["NSAppTransportSecurity"],
