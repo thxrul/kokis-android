@@ -74,7 +74,8 @@ sha256sum --check SHA256SUMS.txt
    onto your iPhone or iPad with **AltStore**, **SideStore**, or **Sideloadly**
    (which re-signs the `.ipa` with your Apple ID).
 2. Or download **`KokisMobile-0.1.0-beta.1-ios-simulator.zip`**, unzip it, and
-   drop the `.app` onto an Apple Silicon Xcode **iOS Simulator**.
+   drop the `.app` onto an Xcode **iOS Simulator** (`x86_64` — runs natively
+   on Intel Macs and via Rosetta Simulator on Apple Silicon).
 3. Sign in with Google inside the isolated `WKWebView` sheet (stored securely in
    **iOS Keychain**), or browse and play in guest mode.
 

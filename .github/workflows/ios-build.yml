@@ -27,7 +27,7 @@ jobs:
   ios-build:
     name: Build iOS (${{ github.event_name == 'pull_request' && 'simulator' || (startsWith(github.ref, 'refs/tags/v') && 'archive' || inputs.build_type || 'simulator') }})
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: always
       IPHONEOS_DEPLOYMENT_TARGET: '15.0'
@@ -204,7 +204,7 @@ jobs:
       - name: Build Rust iOS Simulator library (and generate plugin Tauri Swift packages)
         run: |
           set -euo pipefail
-          cargo build --release --target aarch64-apple-ios-sim --lib -p kokis-mobile
+          cargo build --release --target x86_64-apple-ios --lib -p kokis-mobile
 
       - name: Run SwiftPM iOS plugin tests (KokisAudioTests, KokisAuthTests, KokisPlatformTests)
         run: |
@@ -329,82 +329,28 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          XCODEPROJ="$(find src-tauri/gen/apple -maxdepth 2 -name '*.xcodeproj' -type d | sort | head -n 1)"
-          if [ -z "$XCODEPROJ" ]; then
-            echo "No generated .xcodeproj found under src-tauri/gen/apple" >&2
-            exit 1
-          fi
 
-          SCHEME="$(python3 - "$XCODEPROJ" <<'PY'
-          import json, subprocess, sys
-          info = json.loads(subprocess.check_output(["xcodebuild", "-list", "-json", "-project", sys.argv[1]], text=True))
-          schemes = info.get("project", {}).get("schemes", [])
-          ios_schemes = [s for s in schemes if "iOS" in s or "ios" in s]
-          selected = ios_schemes[0] if ios_schemes else (schemes[0] if schemes else "")
-          if not selected:
-              raise SystemExit("No Xcode schemes discovered in generated project")
-          print(selected)
-          PY
-          )"
-
-          # 1. iOS Simulator app bundle (.zip)
-          SYMROOT="${RUNNER_TEMP}/ios-sim-build"
-          rm -rf "$SYMROOT"
-          xcodebuild build \
-            -project "$XCODEPROJ" \
-            -scheme "$SCHEME" \
-            -configuration Release \
-            -sdk iphonesimulator \
-            -destination "generic/platform=iOS Simulator" \
-            ARCHS=arm64 \
-            ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            SYMROOT="$SYMROOT"
-
-          SIM_APP_BUNDLE="$(find "$SYMROOT" -maxdepth 4 -name '*.app' -type d | sort | head -n 1)"
+          # 1. Unsigned iOS Simulator app bundle (.zip) via official Tauri CLI
+          #    On macos-15-intel (x86_64), cargo-mobile2 targets x86_64-apple-ios for Simulator.
+          cargo tauri ios build --target x86_64 --no-sign --ci
+          SIM_APP_BUNDLE="$(find src-tauri/gen/apple/build/x86_64 -maxdepth 2 -name '*.app' -type d | sort | head -n 1)"
           if [ -z "$SIM_APP_BUNDLE" ]; then
-            echo "Built iOS Simulator .app bundle not found under ${SYMROOT}" >&2
+            echo "Built iOS Simulator .app bundle not found under src-tauri/gen/apple/build/x86_64" >&2
             exit 1
           fi
-
           SIM_ZIP="${RUNNER_TEMP}/KokisMobile-${APP_VERSION}-ios-simulator.zip"
           rm -f "$SIM_ZIP"
           ditto -c -k --sequesterRsrc --keepParent "$SIM_APP_BUNDLE" "$SIM_ZIP"
 
           # 2. Unsigned ARM64 iOS device .ipa (sideloadable via AltStore, SideStore, or Sideloadly)
-          cargo build --release --target aarch64-apple-ios --lib -p kokis-mobile
-          DEV_SYMROOT="${RUNNER_TEMP}/ios-dev-build"
-          rm -rf "$DEV_SYMROOT"
-          xcodebuild build \
-            -project "$XCODEPROJ" \
-            -scheme "$SCHEME" \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination "generic/platform=iOS" \
-            ARCHS=arm64 \
-            ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            SYMROOT="$DEV_SYMROOT"
-
-          DEV_APP_BUNDLE="$(find "$DEV_SYMROOT" -maxdepth 4 -name '*.app' -type d | sort | head -n 1)"
-          if [ -z "$DEV_APP_BUNDLE" ]; then
-            echo "Built iOS device .app bundle not found under ${DEV_SYMROOT}" >&2
+          cargo tauri ios build --target aarch64 --no-sign --ci
+          BUILT_IPA="$(find src-tauri/gen/apple/build/arm64 -maxdepth 2 -name '*.ipa' -type f | sort | head -n 1)"
+          if [ -z "$BUILT_IPA" ]; then
+            echo "Built unsigned ARM64 .ipa not found under src-tauri/gen/apple/build/arm64" >&2
             exit 1
           fi
-
-          PAYLOAD_ROOT="${RUNNER_TEMP}/ios-ipa-payload"
-          rm -rf "$PAYLOAD_ROOT"
-          mkdir -p "${PAYLOAD_ROOT}/Payload"
-          cp -R "$DEV_APP_BUNDLE" "${PAYLOAD_ROOT}/Payload/"
           DEV_IPA="${RUNNER_TEMP}/KokisMobile-${APP_VERSION}-ios-arm64-unsigned.ipa"
-          rm -f "$DEV_IPA"
-          (
-            cd "$PAYLOAD_ROOT"
-            zip -qr "$DEV_IPA" Payload
-          )
+          cp -f "$BUILT_IPA" "$DEV_IPA"
 
           rm -rf dist/ios
           python3 tools/package_mobile_release.py \

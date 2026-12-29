@@ -133,7 +133,7 @@ jobs:
 
               ### iOS (iOS 15+ ARM64)
               1. Download the `*-ios-arm64-unsigned.ipa` asset below and sideload with **AltStore**, **SideStore**, or **Sideloadly** (re-signs with your Apple ID).
-              2. Or download the `*-ios-simulator.zip` asset to extract and run in Xcode's iOS Simulator on Apple Silicon Macs.
+              2. Or download the `*-ios-simulator.zip` asset to extract and run in Xcode's iOS Simulator (`x86_64` — native on Intel Macs, Rosetta Simulator on Apple Silicon).
 
               ## Assets
 
