@@ -172,8 +172,32 @@ jobs:
           echo "Resolved iOS build_type=${BUILD_TYPE}, app_version=${APP_VERSION}"
 
       - name: Initialize and configure Tauri iOS project
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
           set -euo pipefail
+          TOOLS_PREFIX="${RUNNER_TEMP}/ios-tools"
+          mkdir -p "${TOOLS_PREFIX}/bin" "${TOOLS_PREFIX}/share"
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            XCODEGEN_ZIP="${RUNNER_TEMP}/xcodegen.zip"
+            XCODEGEN_EXTRACT="${RUNNER_TEMP}/xcodegen-extract"
+            curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip" -o "$XCODEGEN_ZIP"
+            echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  ${XCODEGEN_ZIP}" | shasum -a 256 -c -
+            rm -rf "$XCODEGEN_EXTRACT"
+            unzip -q "$XCODEGEN_ZIP" -d "$XCODEGEN_EXTRACT"
+            PREFIX="$TOOLS_PREFIX" bash "${XCODEGEN_EXTRACT}/xcodegen/install.sh"
+            rm -rf "$XCODEGEN_ZIP" "$XCODEGEN_EXTRACT"
+          fi
+          # libimobiledevice (idevicesyslog) is only used for physical USB device log streaming,
+          # not CI project generation or xcodebuild; stubbing it avoids Homebrew compiling
+          # libimobiledevice + openssl@4 from source on macos-15-intel (no x86_64 bottles).
+          if ! command -v idevicesyslog >/dev/null 2>&1; then
+            printf '#!/bin/sh\nexit 0\n' > "${TOOLS_PREFIX}/bin/idevicesyslog"
+            chmod +x "${TOOLS_PREFIX}/bin/idevicesyslog"
+          fi
+          export PATH="${TOOLS_PREFIX}/bin:${PATH}"
+          echo "${TOOLS_PREFIX}/bin" >> "$GITHUB_PATH"
+          xcodegen --version
           cargo tauri ios init --ci
           python3 tools/configure_mobile_project.py --ios
 
