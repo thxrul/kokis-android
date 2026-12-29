@@ -338,11 +338,13 @@ jobs:
           REAL_XCODEBUILD="$(command -v xcodebuild)"
           SHIM_DIR="${RUNNER_TEMP}/xcodebuild-shim"
           mkdir -p "$SHIM_DIR"
-          cat > "${SHIM_DIR}/xcodebuild" <<'PY'
-          #!/usr/bin/env python3
+          python3 - "$REAL_XCODEBUILD" "${SHIM_DIR}/xcodebuild" <<'GEN'
+          import os, sys
+          real_path, out_path = sys.argv[1], sys.argv[2]
+          script = f"""#!/usr/bin/env python3
           import os, sys
 
-          real_xcodebuild = os.environ["KOKIS_REAL_XCODEBUILD"]
+          real_xcodebuild = {real_path!r}
           args = sys.argv[1:]
 
           if "archive" in args:
@@ -380,14 +382,16 @@ jobs:
                           "ARCHS=arm64",
                           "ONLY_ACTIVE_ARCH=NO",
                       ]
-                  sys.stderr.write(f"[xcodebuild-wrapper] sdk={sdk} args={rewritten}\n")
+                  sys.stderr.write(f"[xcodebuild-wrapper] sdk={{sdk}} args={{rewritten}}\\n")
                   sys.stderr.flush()
                   args = rewritten
 
           os.execv(real_xcodebuild, [real_xcodebuild, *args])
-          PY
-          chmod +x "${SHIM_DIR}/xcodebuild"
-          export KOKIS_REAL_XCODEBUILD="$REAL_XCODEBUILD"
+          """
+          with open(out_path, "w", encoding="utf-8") as fh:
+              fh.write(script)
+          os.chmod(out_path, 0o755)
+          GEN
           export PATH="${SHIM_DIR}:${PATH}"
 
           # 1. Unsigned iOS Simulator app bundle (.zip) via official Tauri CLI
