@@ -17,11 +17,14 @@ For every rewrite, bugfix, performance improvement, or new feature:
    - Full workspace (with desktop `libmpv` runtime and null audio output):
      - `KYUUTUBE_MPV_LIBRARY=/path/to/libmpv KYUUTUBE_NULL_OUTPUT=1 cargo test --workspace`
      - `cargo clippy --workspace --all-targets -- -D warnings`
+   - Multi-ABI Android NDK check + Clippy (`aarch64-linux-android`, `x86_64-linux-android`, `armv7-linux-androideabi`):
+     - `bash tools/check_android_rust.sh`
 3. **Frontend & packaging checks**:
    - `node --test tests/*.test.mjs`
-   - `python3 -m unittest discover -s tests -p test_release_provisioning.py`
-4. **Performance benchmarks**:
-   - Run `node tools/bench_frontend.mjs` for frontend hot-path changes and record significant before/after metrics in `PERFORMANCE.md` when optimizing.
+   - `python3 -m unittest discover -s tests -p "test_*.py"` (covers `test_release_provisioning.py`, `test_mobile_packaging.py`, and `test_mobile_release.py`)
+4. **Performance benchmarks & release verification**:
+   - Run `node tools/bench_frontend.mjs` and `node tools/bench_mobile.mjs --check-budgets` for frontend/mobile hot-path and CSS GPU/battery budget verification, and record significant before/after metrics in `PERFORMANCE.md`.
+   - Before tagging or publishing mobile builds, follow [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md).
 5. **Cleanup**:
    - Remove temporary scripts, `__pycache__`, and stale build artifacts before finishing.
 6. **Change log**:

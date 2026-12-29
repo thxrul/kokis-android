@@ -1,0 +1,157 @@
+name: CI Verify (Host, Multi-ABI Android NDK, Web, Python & Mobile Perf)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-verify-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rust-host-and-android-ndk:
+    name: Rust Host Tests, Clippy & Multi-ABI Android NDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_TERM_COLOR: always
+      ANDROID_NDK_VERSION: '27.2.12479018'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install Linux Tauri dev packages and libmpv2
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libmpv2 \
+            pkg-config
+
+      - name: Install Rust stable, clippy, and Android targets
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustup target add \
+            aarch64-linux-android \
+            x86_64-linux-android \
+            armv7-linux-androideabi
+          rustc --version
+          cargo --version
+
+      - name: Cache Cargo registry and workspace build artifacts
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: kokis-ci-verify-rust-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: kokis-ci-verify-rust-${{ runner.os }}-
+
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27.2.12479018
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          NDK_DIR="${SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
+          if [ ! -d "$NDK_DIR" ]; then
+            yes | sdkmanager --licenses >/dev/null || true
+            sdkmanager "ndk;${ANDROID_NDK_VERSION}"
+          fi
+          if [ ! -d "$NDK_DIR" ]; then
+            echo "Android NDK ${ANDROID_NDK_VERSION} not found at ${NDK_DIR}" >&2
+            exit 1
+          fi
+          {
+            echo "ANDROID_HOME=${SDK_ROOT}"
+            echo "ANDROID_NDK_HOME=${NDK_DIR}"
+            echo "NDK_HOME=${NDK_DIR}"
+          } >> "$GITHUB_ENV"
+
+      - name: Generate audio test fixture
+        run: |
+          set -euo pipefail
+          python3 tools/make_sample.py
+
+      - name: Run headless audio-spike unit tests (mobile no-default-features)
+        run: |
+          set -euo pipefail
+          cargo test -p kyuutube-audio-spike --no-default-features
+
+      - name: Run full workspace unit and integration tests
+        env:
+          KYUUTUBE_MPV_LIBRARY: /usr/lib/x86_64-linux-gnu/libmpv.so.2
+          KYUUTUBE_NULL_OUTPUT: '1'
+        run: |
+          set -euo pipefail
+          cargo test --workspace
+
+      - name: Run workspace clippy with warnings denied
+        run: |
+          set -euo pipefail
+          cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Verify multi-ABI Android NDK check and clippy
+        run: |
+          set -euo pipefail
+          bash tools/check_android_rust.sh
+
+  web-python-and-mobile-perf:
+    name: Web Tests, Python Packaging/Release Tests & Mobile Perf Budgets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python test dependencies (Pillow, PyYAML)
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check Pillow PyYAML
+
+      - name: Run web UI and contrast tests
+        run: |
+          set -euo pipefail
+          node --test tests/*.test.mjs
+
+      - name: Run Python packaging, provisioning, and release tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p "test_*.py"
+
+      - name: Run frontend microbenchmarks
+        run: |
+          set -euo pipefail
+          node tools/bench_frontend.mjs
+
+      - name: Run mobile performance and CSS GPU budget gate
+        run: |
+          set -euo pipefail
+          node tools/bench_mobile.mjs --check-budgets

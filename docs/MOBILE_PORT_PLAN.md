@@ -3,8 +3,20 @@
 **Kokis Mobile** ports the zero-framework YouTube Music client (`kokis-player`) to **Android** and **iOS** on top of Tauri v2 mobile, preserving the Rust core (`kyuutube-core`, `youtube-account`, `audio-spike`) while shipping **dual platform-native design systems** and **native background audio engines**.
 
 - **Android (`data-platform="android"`, `data-design="material3"`)**: Material 3 tonal surfaces, dynamic artwork-driven and Material You accent colors, M3 bottom navigation bar with active pill indicator, `>= 48x48px` touch targets, predictive back gestures, and **Media3 / ExoPlayer** + `DynamicsProcessing` 10-band EQ.
-- **iOS (`data-platform="ios"`, `data-design="liquid-glass"`)**: Optical translucent Liquid Glass (`web/liquid-glass.css`, plus optional native `UIGlassEffect` / `UIVisualEffectView` backing), specular edge highlights, concentric rounded corners, floating capsule tab bar & mini-player capsule, SF system font stack, spring motion, and **AVPlayer / AVAudioEngine** + `AVAudioUnitEQ`.
+- **iOS (`data-platform="ios"`, `data-design="liquid-glass"`)**: Optical translucent Liquid Glass (`web/liquid-glass.css`, plus optional native `UIGlassEffect` / `UIVisualEffectView` backing), specular edge highlights, concentric rounded corners, floating capsule tab bar & mini-player capsule, SF system font stack, spring motion, and **AVQueuePlayer / AVAudioEngine** + `MTAudioProcessingTap` (`AVAudioUnitEQ` fallback).
 - **Desktop (`linux` / `macos` / `windows`, `data-design="material3"`)**: Visually unchanged, retaining `libmpv` playback and desktop window controls.
+
+---
+
+## Phase 1–5 Completion Status
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| **Phase 1** | Shared mobile foundation (`AudioEngine`, `LoopbackStreamProxy`, `Account::with_store`), Tauri v2 mobile shell, Material 3 + iOS Liquid Glass dual design systems | **Completed** |
+| **Phase 2** | Native background audio plugins (`tauri-plugin-kokis-audio`: Android Media3/ExoPlayer + `DynamicsProcessing`; iOS `AVQueuePlayer` + `MTAudioProcessingTap` + `MPNowPlayingInfoCenter`) | **Implemented** *(host & multi-ABI Android verified; physical device sign-off in [`RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md))* |
+| **Phase 3** | Secure credential storage (`tauri-plugin-kokis-auth`: Android Keystore AES-256-GCM / iOS Keychain `AfterFirstUnlockThisDeviceOnly`), isolated native login sheets, MediaStore / Files export | **Implemented** *(host & multi-ABI Android verified; physical device sign-off in [`RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md))* |
+| **Phase 4** | Platform-native polish (`tauri-plugin-kokis-platform`: Material You, runtime iOS `UIGlassEffect`/`UIVisualEffectView`, predictive back, swipe gestures, haptics, native share, Android Auto & CarPlay) | **Implemented** *(host & multi-ABI Android verified; physical device sign-off in [`RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md))* |
+| **Phase 5** | Adaptive/opaque app icons, `PrivacyInfo.xcprivacy`, idempotent Android/iOS project patcher, multi-ABI NDK verification, GitHub Actions CI/CD, release bundler, mobile perf & CSS budget profiler, and hardware release checklist | **Implemented** *(automated gates & CI/CD ready; physical hardware sign-off in [`RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md))* |
 
 ---
 
@@ -135,18 +147,18 @@ flowchart TD
   - Added swipe-down dismiss gesture on fullscreen `#now-playing-sheet` (with `.sheet-drag-handle` pill and `.sheet-dragging` zero-transition tracking) and horizontal mini-player swipe track skip, native `UIImpactFeedbackGenerator` / `UISelectionFeedbackGenerator` haptics, Dynamic Type scaling (`--kyuu-dynamic-type-scale` clamped `0.85..=1.5`), **CarPlay** (`KokisCarPlayManager` / `KokisCarPlaySceneDelegate` with `CPTabBarTemplate`, `CPListTemplate`, `CPNowPlayingTemplate`), and native Share Sheet (`UIActivityViewController`).
   - Added **Interface style** Settings toggle (`#design-system-group`: `Auto` / `Material 3` / `Liquid Glass`) persisting `kokis.designOverride` and synchronizing `data-design` and native iOS glass live.
 
-### Phase 5 — Performance Profiling, Release Signing & CI/CD Distribution
-- **Performance targets**:
-  - Cold start to interactive Home `< 1.2s` on mid-range devices; audio start `< 400ms` warm.
-  - Steady 60/120 Hz scrolling with bounded backdrop-filter layers (no per-row GPU blur readbacks).
-  - Battery/thermal audit during 30-min screen-off background playback + lyrics view.
-- **CI/CD Build Workflows (`.github/workflows/`)**:
-  - **Android (`ubuntu-latest`)**:
-    - Install Rust targets (`aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`), Android SDK/NDK, Java 17, Node 22.
-    - Run `cargo check/test -p kyuutube-audio-spike --no-default-features`, `node --test tests/*.test.mjs`, and `cargo tauri android build --apk --aab`.
-    - Sign release AAB/APK with GitHub Secrets keystore (debug-signed artifact on PRs) and publish `SHA256SUMS.txt`.
-  - **iOS (`macos-15`)**:
-    - Install Rust targets (`aarch64-apple-ios`, `aarch64-apple-ios-sim`), Xcode 16+, CocoaPods (if needed), Node 22.
-    - Run simulator build (`cargo tauri ios build --target aarch64-apple-ios-sim`) on PRs and archive/export signed `.ipa` via App Store Connect API key / provisioning profile on release tags, plus `SHA256SUMS.txt`.
-- **Store / sideload readiness**:
-  - App icons (adaptive icon XML + monochrome layer on Android; `AppIcon.appiconset` on iOS), privacy manifests (`PrivacyInfo.xcprivacy`), background audio entitlements (`UIBackgroundModes: audio`), and end-to-end smoke checks on physical hardware.
+### Phase 5 — Performance Profiling, Release Signing & CI/CD Distribution *(Implemented — mobile icons/privacy manifests, idempotent Android/iOS project patcher, multi-ABI NDK checks, GitHub Actions Android/iOS/CI workflows, release packager, mobile performance harness, and hardware release checklist verified)*
+- **Performance profiling & GPU/battery budget enforcement (`tools/bench_mobile.mjs`, `PERFORMANCE.md`)**:
+  - Zero-dependency VM DOM + static CSS profiler (`node tools/bench_mobile.mjs [--json] [--check-budgets]`) measuring cold shell init (`ios` Liquid Glass & `android` Material 3), 100× design-system switch roundtrips, 500-track mobile queue reorders (`< 12 ms` median), 120-line synced lyrics renders (`< 6 ms` median) and highlight sweeps (`< 6 ms` median), and 1,000× swipe-gesture + predictive-back evaluations.
+  - Audits `web/style.css` and `web/liquid-glass.css` for **zero** per-row `backdrop-filter` rules (preventing 60/120 Hz GPU readback jank and thermal throttling) and verifies `@media (prefers-reduced-transparency: reduce)` + `@media (prefers-reduced-motion: reduce)` fallbacks.
+  - Recorded measured mobile/core baselines and physical hardware profiling procedures (Android `adb shell dumpsys batterystats` / Perfetto; iOS Xcode Instruments Time Profiler + Energy Log; cold start `< 1.2s`, warm audio start `< 400ms`, 30-min screen-off soak) in `PERFORMANCE.md`.
+- **Multi-ABI Android NDK & CI/CD Workflows (`tools/check_android_rust.sh`, `tools/package_mobile_release.py`, `.github/workflows/`)**:
+  - **`tools/check_android_rust.sh`**: Auto-discovers Android NDK and runs `cargo check` + strict `cargo clippy -- -D warnings` across `aarch64-linux-android`, `x86_64-linux-android`, and `armv7-linux-androideabi`.
+  - **`tools/package_mobile_release.py`**: Deterministic pure-Python release bundler validating git commit SHA, semver, ZIP/APK/AAB/IPA magic bytes, signing gate (`--signed` vs `--allow-unsigned-preview`), `BUILD_INFO.json`, and self-verified `SHA256SUMS.txt` (`--verify`).
+  - **`.github/workflows/ci-verify.yml`** (`ubuntu-24.04`): Host Rust + `libmpv` tests, mobile-decoupled audio tests, strict Clippy, multi-ABI Android NDK verification, JS/Python tests, and frontend/mobile performance budget checks.
+  - **`.github/workflows/android-build.yml`** (`ubuntu-24.04`): Runs `cargo tauri android init --ci` + `python3 tools/configure_mobile_project.py --android`, builds debug APK on PRs or signed release APK + AAB on tags/`release` dispatch (with ephemeral keystore `chmod 600` cleanup in `if: always()`), packages & verifies `SHA256SUMS.txt`.
+  - **`.github/workflows/ios-build.yml`** (`macos-15`): Runs Swift plugin tests, `cargo tauri ios init --ci` + `python3 tools/configure_mobile_project.py --ios`, builds iOS Simulator `.app` on PRs or signed TestFlight/App Store `.ipa` on tags/`archive` dispatch (with ephemeral CI keychain cleanup in `if: always()`), packages & verifies `SHA256SUMS.txt`.
+- **Store / sideload readiness (`tools/generate_mobile_icons.py`, `tools/configure_mobile_project.py`, `src-tauri/{android,ios}-templates/`, `docs/RELEASE_CHECKLIST.md`)**:
+  - Generated Android adaptive + Material You monochrome icons (`mipmap-anydpi-v26/`, 5 densities) and opaque RGB (zero-alpha) iOS `AppIcon.appiconset` (`1024×1024` + all Xcode slots).
+  - Consolidated `PrivacyInfo.xcprivacy`, `Info.plist.overlay.xml` (`UIBackgroundModes: ["audio"]`, `NSAllowsLocalNetworking: true`, Files sharing, `ITSAppUsesNonExemptEncryption: false`), optional `--enable-carplay` overlay & entitlements, `network_security_config.xml`, and `android:enableOnBackInvokedCallback="true"` in idempotent `tools/configure_mobile_project.py`, validated by `tests/test_mobile_packaging.py` and `tests/test_mobile_release.py`.
+  - Documented physical Android & iOS hardware smoke checks, store signing, and sideload verification in [`docs/RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md).

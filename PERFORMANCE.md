@@ -860,3 +860,83 @@ Measured on `AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx` (`DriverVersion 27.2
 - Isolated `#music-player.now-playing-bar` and `#app-titlebar` blur onto `::before` pseudo-elements, dropped `#sheet-queue-panel::before` blur from `+10px` to `var(--md-blur-radius)`, removed sticky `h3` in Settings, removed nested blurs, switched scrubber clipping to `clip-path` + `translate3d`, switched lyrics scroll to native compositor `scrollTo({ behavior: 'smooth' })`, added `bindScrollHoverGuard` across scrollable panes, and omitted `--enable-zero-copy` for Windows D3D11 Vega 8 driver compatibility (verified live: `HasGpuFlag=True`, `HasZeroCopyFlag=False`).
 
 **Why remaining CPU microbenchmarks stay below 3x:** `lyrics_render_120x100`, `lyric_highlight_sweep_120x30`, and Rust core benchmarks (`0.18–4.48 ms`) are already at DOM/allocator/DSP floors; this round specifically removed GPU compositor readbacks, per-frame blur invalidation, layout-width scrubber churn, and hidden background animation/video work.
+
+## Kokis Mobile Performance Baseline & Profiling Targets (Phase 5)
+
+Measured on Linux `6.18.65 x86_64` (4 vCPUs, `rustc 1.100.0`, `node v22.23.5`) on **2026-12-29** via `node tools/bench_mobile.mjs --check-budgets`, `node tools/bench_frontend.mjs`, and `cargo test -p kokis-mobile perf_benchmark_core_operations -- --nocapture`.
+
+### Mobile Frontend & CSS Budget Profiler (`node tools/bench_mobile.mjs --check-budgets`)
+
+| Metric | Measured (primary / `--json` confirm) | Mobile Budget Gate | Status |
+| --- | ---: | --- | --- |
+| `shell_cold_init_ms` (median; `ios` / `android`) | **3.026 ms** (`2.902 ms` iOS / `3.041 ms` Android; confirm `3.164 ms`) | Tracked baseline | Baseline |
+| `design_switch_100x_ms` (100× `setDesignPreference` toggles) | **2.205 ms** (confirm `2.299 ms`; `applyPlatformDesign` 100×: `0.993 ms`) | Tracked baseline | Baseline |
+| `queue_reorder_500_median_ms` (p95 / best) | **0.681 ms** (`1.208 ms` p95 / `0.549 ms` best; confirm `0.617 ms`) | `< 12.0 ms` | **PASS (~17.6× headroom)** |
+| `lyrics_render_120_median_ms` (p95 / best) | **0.591 ms** (`0.852 ms` p95 / `0.400 ms` best; confirm `0.580 ms`) | `< 6.0 ms` | **PASS (~10.2× headroom)** |
+| `lyric_highlight_sweep_120x30_median_ms` (p95 / best) | **0.651 ms** (`0.924 ms` p95 / `0.524 ms` best; confirm `0.633 ms`) | `< 6.0 ms` | **PASS (~9.2× headroom)** |
+| `gesture_and_back_1000x_ms` (3,000 combined evals) | **6.915 ms** (`2.31 µs/eval`; confirm `7.005 ms` / `2.34 µs/eval`) | Tracked baseline | Baseline |
+| CSS active `backdrop-filter` rules (`style.css` / `liquid-glass.css`) | **42 active** (`28` / `14`), **35 `none`-resets** (`29` / `6`) | Bounded to chrome/overlays | **PASS** |
+| `per_row_backdrop_filter_violations` (`.track-item`, `.track-main-btn`, `.track-list li`, `.lyrics-list li`, `.track-row`) | **0** | `=== 0` | **PASS** |
+| `reduced_transparency_fallback` (`web/liquid-glass.css`) | **`true`** (`@media (prefers-reduced-transparency: reduce)`) | `=== true` | **PASS** |
+| `reduced_motion_fallback` (`web/liquid-glass.css`) | **`true`** (`@media (prefers-reduced-motion: reduce)`) | `=== true` | **PASS** |
+
+### Shared Frontend Regression Check (`node tools/bench_frontend.mjs`)
+
+| Metric | Measured (2026-12-29, `node v22.23.5`) | Notes |
+| --- | ---: | --- |
+| `extract_accent_2000_32x32_ms` | **35.42 ms** | 2,000× 32×32 RGBA OKLCH extraction |
+| `queue_reorder_render_500` (median / best / p95) | **0.511 ms** / **0.439 ms** / **0.940 ms** | 500 keyed rows reused in-place |
+| `lyrics_render_120x100` (median / best / p95) | **0.509 ms** / **0.218 ms** / **0.695 ms** | 120 synced lines |
+| `lyric_highlight_sweep_120x30` (median / best / p95) | **0.636 ms** / **0.510 ms** / **0.750 ms** | O(window) `±3` line highlight updates |
+
+### Rust Core Microbenchmarks (`perf_benchmark_core_operations`)
+
+Executed on Linux `x86_64` in **debug profile (`unoptimized + debuginfo`)** via `KYUUTUBE_MPV_LIBRARY=/usr/lib/x86_64-linux-gnu/libmpv.so.2 KYUUTUBE_NULL_OUTPUT=1 cargo test -p kokis-mobile perf_benchmark_core_operations -- --nocapture` (a clean release LTO build was intentionally skipped in this CI-host run; prior Windows release numbers are shown alongside for reference):
+
+| Benchmark | Measured Linux Debug (`unoptimized + debuginfo`) | Prior Release Reference (Windows x86_64) | Serialized Output |
+| --- | ---: | ---: | ---: |
+| `queue_500_set_shuffle_50steps_ms` | **1.53 ms** | 0.58–0.65 ms | `queue.json`: 86,695 B |
+| `history_100_records_and_stats_ms` | **0.60 ms** | 0.28–0.45 ms | `history.json`: 22,451 B |
+| `playlist_50_tracks_and_backup_ms` | **3.03 ms** | 0.18–0.32 ms | `backup`: 32,064 B |
+| `audio_fx_chain_10k_iters_ms` | **26.59 ms** (`~2.66 µs/call`) | 3.66–4.48 ms (`~0.37 µs/call`) | 10,000 filter-chain builds |
+
+*Note: On mobile devices (`android` / `ios`), release builds compile with `[profile.release]` (`strip = true`, `lto = "thin"`, `codegen-units = 1`, `panic = "abort"`), so core state latency sits in the sub-millisecond release regime while native DSP runs in `DynamicsProcessing` (Android) and `MTAudioProcessingTap` + `Accelerate`/`vDSP` (iOS).*
+
+### Target Physical Hardware Budgets & Profiling Procedures
+
+Host VM benchmarks verify JS hot paths, core state throughput, and CSS GPU layer hygiene; physical phone cold start, frame pacing, memory, and battery/thermals must be verified on real hardware before store release (tracked in [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md)):
+
+| Hardware Target | Budget | Enforcement / Verification Method |
+| --- | --- | --- |
+| Cold start to interactive Home (mid-range Android/iOS) | **`< 1.2 s`** | Android `adb shell am start-activity -W com.thxrul.kokis.mobile/.MainActivity`; iOS Xcode Instruments **App Launch** template |
+| Warm audio start (tap to first audible frame) | **`< 400 ms`** | Prefetched `LoopbackStreamProxy` lease + Media3 / `AVQueuePlayer` startup trace |
+| Interactive scroll frame budget (60 Hz / 120 Hz ProMotion) | **`< 16.6 ms` / `< 8.3 ms` per frame** | Zero per-row `backdrop-filter` readbacks enforced by `tools/bench_mobile.mjs --check-budgets`; verified on device via Android GPU Profile Rendering / Perfetto and iOS Core Animation FPS |
+| Idle / screen-off background playback (30-min soak) | **Low energy impact, no thermal rise, 0 stray WebView timers** | 30-min screen-off playback + lyrics session using the procedures below |
+
+#### Android 30-Minute Battery, Thermal & Frame-Pacing Audit (`adb` + Perfetto)
+1. Charge/stabilize a physical Android device over USB or wireless ADB, then reset battery counters and start playback:
+   ```bash
+   adb shell dumpsys battery unplug
+   adb shell dumpsys batterystats --reset
+   adb shell dumpsys gfxinfo com.thxrul.kokis.mobile reset
+   ```
+2. Scroll a 500-track queue and a 120-line synced lyrics track for 2 minutes, then capture frame pacing:
+   ```bash
+   adb shell dumpsys gfxinfo com.thxrul.kokis.mobile framestats
+   ```
+   Confirm 95th/99th percentile frame time stays within the display refresh budget (`< 16.6 ms` @ 60 Hz or `< 8.3 ms` @ 120 Hz). Optionally record a 15 s scroll trace in [Perfetto UI](https://ui.perfetto.dev/) (`sched`, `gfx`, `view`, `webview`) to verify zero per-row blur RenderThread stalls.
+3. Lock the screen and play continuously for **30 minutes** via `KokisPlaybackService` (Media3 foreground service), then dump power/wakeup statistics and restore battery state:
+   ```bash
+   adb shell dumpsys batterystats --charged com.thxrul.kokis.mobile
+   adb shell dumpsys thermalservice
+   adb shell dumpsys battery reset
+   ```
+   Confirm only the media playback foreground service holds audio/CPU work, WebView JS timers stay quiescent while hidden, and thermal status stays `NONE`.
+
+#### iOS 30-Minute Battery, Thermal & Frame-Pacing Audit (Xcode Instruments)
+1. Connect a physical iPhone running a **Release** build of Kokis Mobile (not Debug) and launch **Xcode -> Open Developer Tool -> Instruments**.
+2. **Frame pacing & UI hot paths**: Attach the **Animation Hitches** + **Time Profiler** templates while scrolling a 500-track queue, opening/dismissing `#now-playing-sheet` via swipe-down, and toggling Settings -> **Interface style** (`Material 3` <-> `Liquid Glass`) and iOS **Reduce Transparency**. Confirm zero hitches > 1 frame and minimal GPU compositor readback.
+3. **30-minute screen-off audio soak**: Attach the **Energy Log** + **Time Profiler** templates (or enable **Settings -> Developer -> Logging -> Energy** on device for untethered testing), start playback with 10-band EQ enabled (`MTAudioProcessingTap` + `vDSP`), lock the screen for **30 minutes**, and inspect the trace:
+   - **Energy Impact** remains **Low** (CPU steady low, GPU `0%` while screen-off, no periodic JS wakeup spikes).
+   - **Thermal State** stays **Nominal** throughout the 30-minute session.
+

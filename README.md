@@ -7,30 +7,38 @@ A native cross-platform music player for **YouTube Music** built with Rust and
 with **dual platform-native design systems**:
 
 - **Android** — **Material 3** (`data-design="material3"`) with tonal surfaces,
-  dynamic artwork-driven accents, M3 bottom navigation bar, and `>= 48x48px`
-  touch targets (planned Media3/ExoPlayer + `DynamicsProcessing` EQ backend).
-- **iOS** — **Liquid Glass** (`data-design="liquid-glass"`, `web/liquid-glass.css`)
-  with optical translucent glass layers, specular edge highlights, concentric
-  radii, floating capsule tab bar & mini-player capsule, spring motion, and full
-  accessibility fallbacks (planned AVPlayer/AVAudioEngine + `AVAudioUnitEQ` backend).
+  Material You + artwork dynamic accents, M3 bottom navigation bar & adaptive
+  tablet rail, `>= 48x48px` touch targets, API 33+ predictive back, Android Auto,
+  **Media3 / ExoPlayer** background service + `DynamicsProcessing` 10-band EQ,
+  and **Android Keystore** + isolated WebView login.
+- **iOS** — **Liquid Glass** (`data-design="liquid-glass"`, `web/liquid-glass.css`,
+  plus runtime `UIGlassEffect` / `UIVisualEffectView` underlay) with optical
+  translucent glass layers, specular highlights, concentric radii, floating
+  capsule tab bar & mini-player capsule, swipe gestures, haptics, optional
+  CarPlay, **AVQueuePlayer** + `MTAudioProcessingTap` 10-band EQ, **iOS Keychain**
+  + non-persistent `WKWebView` login, and full accessibility fallbacks.
 - **Desktop (Windows / Linux / macOS)** — keeps the existing **Material 3**
   desktop experience with `libmpv` playback unchanged.
 
-> **Status:** Mobile Port Phase 1 in active development — see the complete
-> 5-phase roadmap in [`docs/MOBILE_PORT_PLAN.md`](docs/MOBILE_PORT_PLAN.md) and
-> desktop caveats in [To be fixed](#to-be-fixed).
+> **Status:** All 5 phases of Kokis Mobile are implemented — see the completed
+> roadmap in [`docs/MOBILE_PORT_PLAN.md`](docs/MOBILE_PORT_PLAN.md), the
+> physical hardware & store sign-off guide in
+> [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md), and desktop caveats
+> in [To be fixed](#to-be-fixed).
 
 ---
 
 ## Table of contents
 
 - [Mobile Port Roadmap](docs/MOBILE_PORT_PLAN.md)
+- [Release Checklist (Android & iOS)](docs/RELEASE_CHECKLIST.md)
 - [Getting started](#getting-started)
 - [Features](#features)
 - [How it works (the short version)](#how-it-works-the-short-version)
 - [Privacy & security](#privacy--security)
 - [To be fixed](#to-be-fixed)
 - [Building from source](#building-from-source)
+- [Building & CI (Android & iOS)](#building--ci-android--ios)
 - [Project layout](#project-layout)
 - [Testing](#testing)
 - [Troubleshooting](#troubleshooting)
@@ -324,26 +332,77 @@ acceleration gives you trouble by setting `KYUUTUBE_SOFTWARE_RENDER=1`.
 
 ---
 
+## Building & CI (Android & iOS)
+
+All 5 phases of Kokis Mobile are wired for local builds and GitHub Actions CI/CD.
+See [`docs/MOBILE_PORT_PLAN.md`](docs/MOBILE_PORT_PLAN.md) for the full
+architecture and [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md) for
+physical-device smoke checks and store/sideload signing steps.
+
+### Android (Linux / macOS / Windows)
+
+```bash
+# 1. Verify multi-ABI Rust compilation + Clippy (arm64-v8a, x86_64, armeabi-v7a)
+bash tools/check_android_rust.sh
+
+# 2. Initialize the Tauri Android project and apply icons, loopback-only network
+#    security config, and API 33+ predictive back manifest patches idempotently
+cargo tauri android init
+python3 tools/configure_mobile_project.py --android
+
+# 3. Build APK / Play Store AAB (add --debug for unsigned/debug local testing)
+cargo tauri android build --apk --aab
+```
+
+### iOS (macOS with Xcode 16+)
+
+```bash
+# 1. Initialize the Tauri iOS project and apply opaque AppIcon.appiconset,
+#    PrivacyInfo.xcprivacy, background audio, and ATS local-networking overlay
+cargo tauri ios init
+python3 tools/configure_mobile_project.py --ios
+# Optional (requires Apple CarPlay Audio entitlement approval):
+# python3 tools/configure_mobile_project.py --ios --enable-carplay
+
+# 2. Build for iOS Simulator or archive a signed .ipa
+cargo tauri ios build --target aarch64-apple-ios-sim
+```
+
+### GitHub Actions CI/CD Workflows
+
+| Workflow | Runner | Purpose |
+|---|---|---|
+| [`.github/workflows/ci-verify.yml`](.github/workflows/ci-verify.yml) | `ubuntu-24.04` | Host Rust + `libmpv` tests, mobile-decoupled audio tests, strict Clippy, `tools/check_android_rust.sh` (3 ABIs), JS/Python tests, and `bench_frontend.mjs` + `bench_mobile.mjs` |
+| [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | `ubuntu-24.04` | `tauri android init` + `tools/configure_mobile_project.py --android`, debug APK on PRs, signed release APK + AAB on `v*` tags/`release` dispatch, `tools/package_mobile_release.py` + `SHA256SUMS.txt` |
+| [`.github/workflows/ios-build.yml`](.github/workflows/ios-build.yml) | `macos-15` | Swift plugin checks, `tauri ios init` + `tools/configure_mobile_project.py --ios`, Simulator `.app` on PRs, signed TestFlight/App Store `.ipa` on `v*` tags/`archive` dispatch, `tools/package_mobile_release.py` + `SHA256SUMS.txt` |
+
+---
+
 ## Project layout
 
 ```
 .
 ├─ web/                    The interface (HTML/CSS/JS, no build step)
 │  ├─ index.html           Pages: Home, Library, Downloads, Queue, fullscreen player
-│  ├─ shell.js             App shell: navigation, queue UI, lyrics, settings/history windows
+│  ├─ shell.js             App shell: navigation, queue UI, lyrics, gestures, predictive back
 │  ├─ music.js             Search & browsing UI, player bar
-│  ├─ ui-common.js         Shared helpers (thumbnails, icons, friendly errors)
+│  ├─ ui-common.js         Shared helpers (thumbnails, WKWebView art proxy, icons, errors)
 │  ├─ style.css            Material 3 theme system (Android & Desktop)
 │  └─ liquid-glass.css     Strictly scoped iOS Liquid Glass design system
-├─ src-tauri/              Tauri v2 app shell (desktop + mobile entrypoints)
+├─ src-tauri/              Tauri v2 app shell (desktop + mobile entrypoints, Android/iOS templates)
+├─ plugins/
+│  ├─ tauri-plugin-kokis-audio/    Android Media3/ExoPlayer + DynamicsProcessing; iOS AVQueuePlayer + MTAudioProcessingTap
+│  ├─ tauri-plugin-kokis-auth/     Android Keystore & iOS Keychain SecretStore, isolated login sheets, MediaStore/Files export
+│  └─ tauri-plugin-kokis-platform/ Material You, predictive back, native iOS Liquid Glass, haptics, share, Auto & CarPlay
 ├─ crates/
-│  ├─ youtube-account/     YouTube Music client (search, browse, lyrics, streams, artwork)
+│  ├─ youtube-account/     YouTube Music client (search, browse, lyrics, streams, artwork, rustls on mobile)
 │  ├─ audio-spike/         AudioEngine trait, loopback Range proxy, libmpv backend, downloads
 │  └─ kyuutube-core/       Queue, playlists, history, downloads, sleep timer, settings
-├─ tools/                  Installer, packaging, benchmarks, perf scripts
-├─ tests/                  JS UI tests, Python packaging tests
-├─ docs/                   Port roadmap (`MOBILE_PORT_PLAN.md`), design & bugfix notes
-├─ PERFORMANCE.md          Measured performance numbers
+├─ tools/                  Mobile project patcher, icon generator, multi-ABI NDK check, release bundler, perf profilers
+├─ tests/                  JS UI tests, Python provisioning/mobile-packaging/release tests
+├─ .github/workflows/      ci-verify.yml, android-build.yml, ios-build.yml (plus desktop workflows)
+├─ docs/                   MOBILE_PORT_PLAN.md, RELEASE_CHECKLIST.md, BUGFIX_NOTES.md
+├─ PERFORMANCE.md          Measured desktop & mobile performance baselines and budgets
 └─ TEST_REPORT.md          Test results and verification notes
 ```
 
@@ -351,25 +410,34 @@ acceleration gives you trouble by setting `KYUUTUBE_SOFTWARE_RENDER=1`.
 
 ## Testing
 
-```powershell
-# JavaScript UI tests
+```bash
+# JavaScript UI & design-system tests
 node --test tests/*.test.mjs
 
-# Python packaging tests
-python -m unittest discover -s tests -p test_release_provisioning.py
+# Python provisioning, mobile icon/template packaging & release bundler tests
+python3 -m unittest discover -s tests -p "test_*.py"
 
-# Rust tests (point the audio crate at the bundled libmpv)
-$env:KYUUTUBE_MPV_LIBRARY = "$(pwd)\target\release\libmpv-2.dll"
-$env:KYUUTUBE_NULL_OUTPUT = "1"
-cargo test --locked --workspace
+# Rust mobile-decoupled audio crate (no libmpv)
+cargo test -p kyuutube-audio-spike --no-default-features
 
-# Lint
-cargo clippy --locked --workspace --all-targets -- -D warnings
+# Full Rust workspace tests (point at system/bundled libmpv)
+KYUUTUBE_MPV_LIBRARY=/usr/lib/x86_64-linux-gnu/libmpv.so.2 KYUUTUBE_NULL_OUTPUT=1 cargo test --workspace
+
+# Strict Clippy lint
+cargo clippy --workspace --all-targets -- -D warnings
+
+# Multi-ABI Android NDK check + Clippy (arm64-v8a, x86_64, armeabi-v7a)
+bash tools/check_android_rust.sh
+
+# Frontend & mobile performance + CSS GPU/battery budget gate
+node tools/bench_frontend.mjs
+node tools/bench_mobile.mjs --check-budgets
 ```
 
-Performance tooling lives in `tools/bench_frontend.mjs` (frontend hot paths)
-and `tools/run_windows_perf.ps1` (process-tree idle measurement); results are
-recorded in [`PERFORMANCE.md`](PERFORMANCE.md).
+Performance tooling lives in `tools/bench_frontend.mjs` (frontend hot paths),
+`tools/bench_mobile.mjs` (mobile hot paths + CSS `backdrop-filter` / accessibility
+budget profiler), and `tools/run_windows_perf.ps1` (Windows process-tree idle
+measurement); results are recorded in [`PERFORMANCE.md`](PERFORMANCE.md).
 
 ---
 
