@@ -461,15 +461,6 @@ class MobileWorkflowValidationTests(unittest.TestCase):
             ],
             "requires_always_cleanup": True,
         },
-        "ios-build.yml": {
-            "expected_runner": "macos-15-intel",
-            "expected_jobs": {"ios-build"},
-            "required_scripts": [
-                "tools/configure_mobile_project.py --ios",
-                "tools/package_mobile_release.py",
-            ],
-            "requires_always_cleanup": True,
-        },
     }
 
     def test_all_three_workflows_parse_and_meet_security_and_structure_rules(self):

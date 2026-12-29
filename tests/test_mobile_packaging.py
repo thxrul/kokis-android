@@ -133,6 +133,7 @@ class MobileIconsTests(unittest.TestCase):
             for r, g, b, _a in opaque_pixels:
                 self.assertEqual((r, g, b), (255, 255, 255))
 
+    @unittest.skipUnless(IOS_TEMPLATES.is_dir(), "iOS templates live in thxrul/kokis-ios")
     def test_ios_appiconset_valid_opaque_rgb_and_complete_slots(self) -> None:
         xcassets_dir = IOS_TEMPLATES / "Assets.xcassets"
         root_contents = json.loads((xcassets_dir / "Contents.json").read_text(encoding="utf-8"))
@@ -252,10 +253,12 @@ class MobileIconsTests(unittest.TestCase):
 
             # Cross-platform template parity (handles ARM64 NEON / Apple zlib PNG encoding variance).
             self._assert_matches_template(android_out_1, ANDROID_TEMPLATES / "res", "Android icons")
-            self._assert_matches_template(ios_out_1, IOS_TEMPLATES / "Assets.xcassets", "iOS AppIcons")
+            if IOS_TEMPLATES.is_dir():
+                self._assert_matches_template(ios_out_1, IOS_TEMPLATES / "Assets.xcassets", "iOS AppIcons")
 
 
 class AppleManifestsAndTauriConfTests(unittest.TestCase):
+    @unittest.skipUnless(IOS_TEMPLATES.is_dir(), "iOS templates live in thxrul/kokis-ios")
     def test_privacy_manifest_plist_keys(self) -> None:
         manifest = plistlib.loads((IOS_TEMPLATES / "PrivacyInfo.xcprivacy").read_bytes())
         self.assertIs(manifest["NSPrivacyTracking"], False)
@@ -275,6 +278,7 @@ class AppleManifestsAndTauriConfTests(unittest.TestCase):
             },
         )
 
+    @unittest.skipUnless(IOS_TEMPLATES.is_dir(), "iOS templates live in thxrul/kokis-ios")
     def test_ios_info_plist_overlays_and_entitlements(self) -> None:
         overlay = plistlib.loads((IOS_TEMPLATES / "Info.plist.overlay.xml").read_bytes())
         self.assertEqual(overlay["UIBackgroundModes"], ["audio"])
@@ -435,6 +439,7 @@ class ConfigureMobileProjectTests(unittest.TestCase):
             self.assertIn("0 file(s) updated", second.stdout)
             self.assertEqual(_snapshot_tree(android_dir), snapshot_after_first)
 
+    @unittest.skipUnless(IOS_TEMPLATES.is_dir(), "iOS templates live in thxrul/kokis-ios")
     def test_ios_baseline_patch_and_idempotence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ios_dir = self._create_mock_ios(Path(tmp) / "apple")
@@ -488,6 +493,7 @@ class ConfigureMobileProjectTests(unittest.TestCase):
             self.assertIn("0 file(s) updated", second.stdout)
             self.assertEqual(_snapshot_tree(ios_dir), snapshot_after_first)
 
+    @unittest.skipUnless(IOS_TEMPLATES.is_dir(), "iOS templates live in thxrul/kokis-ios")
     def test_ios_carplay_opt_in_preserves_phone_scene_and_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ios_dir = self._create_mock_ios(Path(tmp) / "apple", subdir="CustomApp_iOS")
