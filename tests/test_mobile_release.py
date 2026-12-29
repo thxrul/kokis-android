@@ -462,7 +462,7 @@ class MobileWorkflowValidationTests(unittest.TestCase):
             "requires_always_cleanup": True,
         },
         "ios-build.yml": {
-            "expected_runner": "macos-15",
+            "expected_runner": "macos-15-intel",
             "expected_jobs": {"ios-build"},
             "required_scripts": [
                 "tools/configure_mobile_project.py --ios",

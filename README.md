@@ -380,7 +380,7 @@ cargo tauri ios build --target aarch64-apple-ios-sim
 |---|---|---|
 | [`.github/workflows/ci-verify.yml`](.github/workflows/ci-verify.yml) | `ubuntu-24.04` | Host Rust + `libmpv` tests, mobile-decoupled audio tests, strict Clippy, `tools/check_android_rust.sh` (3 ABIs), JS/Python tests, and `bench_frontend.mjs` + `bench_mobile.mjs` |
 | [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | `ubuntu-24.04` | `tauri android init` + `tools/configure_mobile_project.py --android`, Kotlin JVM unit tests, debug APK on PRs, release beta-signed universal APK + AAB (or keystore-signed when secrets are set), `tools/package_mobile_release.py` + `SHA256SUMS.txt` |
-| [`.github/workflows/ios-build.yml`](.github/workflows/ios-build.yml) | `macos-15` | SwiftPM plugin tests, `tauri ios init` + `tools/configure_mobile_project.py --ios`, ARM64 sideload `.ipa` + Simulator `.zip` (or signed TestFlight/App Store `.ipa` when secrets are set), `tools/package_mobile_release.py` + `SHA256SUMS.txt` |
+| [`.github/workflows/ios-build.yml`](.github/workflows/ios-build.yml) | `macos-15-intel` | SwiftPM plugin tests, `tauri ios init` + `tools/configure_mobile_project.py --ios`, ARM64 sideload `.ipa` + Simulator `.zip` (or signed TestFlight/App Store `.ipa` when secrets are set), `tools/package_mobile_release.py` + `SHA256SUMS.txt` |
 | [`.github/workflows/beta-release.yml`](.github/workflows/beta-release.yml) | `ubuntu-24.04` | Manual release publisher combining verified Android & iOS CI artifacts with unified `SHA256SUMS.txt` into a GitHub Pre-release |
 
 ---
